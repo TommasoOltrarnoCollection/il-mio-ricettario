@@ -33,7 +33,7 @@ CI= supabase start
 eval "$(supabase status -o env)"
 export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
 export RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
-pg_restore --data-only --disable-triggers --no-owner --exit-on-error \
+pg_restore --data-only --no-owner --exit-on-error \
   --use-list="$private_dir/db/restore-data.toc" --dbname="$DB_URL" "$private_dir/db/database.dump"
 python tools/storage_archive.py restore "$private_dir/objects"
 python tests/full_stack.py restored
