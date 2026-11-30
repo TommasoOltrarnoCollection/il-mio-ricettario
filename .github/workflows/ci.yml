@@ -1,7 +1,7 @@
 name: Foundations CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'steve/f0-fondazioni']
   push:
     branches: [main, 'steve/f0-fondazioni', 'steve/f2-f4-f5-tecnico-20261130']
   workflow_dispatch:
