@@ -1,0 +1,26 @@
+name: Foundations CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'steve/f0-fondazioni']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate project foundation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat CNAME)" = "ricette.oltrarnocollection.it"
+          test -s AGENTS.md
+          test -s docs/ROADMAP.md
+          for phase in F0 F1 F2 F3 F4 F5 F6 F7 F8; do
+            grep -q "| $phase |" docs/ROADMAP.md
+          done
+          echo "Foundation checks passed; application tests are not yet implemented."
