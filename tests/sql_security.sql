@@ -25,6 +25,7 @@ begin
  if r.saved_revision <> 1 then raise exception 'idempotency failed'; end if;
 end $$;
 reset role;
+set request.jwt.claim.sub='';
 set role anon;
 do $$
 begin
@@ -58,6 +59,7 @@ select saved_id as published_id from public.save_recipe(
     'links',jsonb_build_array(),'photos',jsonb_build_array()),
   1,true,'55555555-5555-4555-8555-555555555555') \gset
 reset role;
+set request.jwt.claim.sub='';
 set role anon;
 do $$
 begin
