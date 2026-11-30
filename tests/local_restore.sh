@@ -19,13 +19,18 @@ sha256sum -c "$private_dir/db/database.sha256"
 # definitions are recreated by local Supabase plus the candidate migration.
 pg_restore --list "$private_dir/db/database.dump" | python -c '
 import sys
+rows = []
+order = {("auth", "users"): 0, ("auth", "identities"): 1,
+         ("public", "recipes"): 2, ("private", "recipe_authors"): 3}
 for line in sys.stdin:
     fields = line.split()
     if len(fields) < 8 or fields[3:5] != ["TABLE", "DATA"]:
         continue
     schema, table = fields[5:7]
     if schema in ("public", "private") or (schema == "auth" and table in ("users", "identities")):
-        print(line, end="")
+        rows.append((order.get((schema, table), 4), line))
+for _, line in sorted(rows, key=lambda item: item[0]):
+    print(line, end="")
 ' > "$private_dir/db/restore-data.toc"
 test -s "$private_dir/db/restore-data.toc"
 supabase stop --no-backup
