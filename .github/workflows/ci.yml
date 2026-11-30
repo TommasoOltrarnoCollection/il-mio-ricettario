@@ -65,6 +65,5 @@ jobs:
           rm -f supabase/config.jsonc
           printf 'project_id = "il-mio-ricettario-ci"\n[db]\nmajor_version = 17\n' > supabase/config.toml
           CI= supabase start
-          cat supabase/supabase.lock
       - name: Exercise author identity and full local recovery
         run: bash tests/local_restore.sh
