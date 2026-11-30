@@ -55,7 +55,7 @@ function Credits({ lang }: { lang: Language }) {
       <div className="credits-content">
         <p>{it ? 'Fotografie illustrative ridimensionate e ritagliate' : 'Illustrative photographs, resized and cropped'} · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a></p>
         <ul>
-          <li><a href="https://commons.wikimedia.org/wiki/File:Pasta_Bolognese_%28CC%29_%2810140854694%29.jpg">Pasta Bolognese</a> · Pink Sherbet Photography</li>
+          <li><a href="https://commons.wikimedia.org/wiki/File:Pasta_Bolognese_%28CC%29_%2810140854694%29.jpg">Pasta Bolognese</a> · D. Sharon Pruitt (Pink Sherbet Photography)</li>
           <li><a href="https://commons.wikimedia.org/wiki/File:Rosemary_Focaccia.jpg">Rosemary Focaccia</a> · Parkerman &amp; Christie</li>
           <li><a href="https://commons.wikimedia.org/wiki/File:Tiramisu_-_Raffaele_Diomede.jpg">Tiramisù</a> · Raffaele Diomede</li>
         </ul>
