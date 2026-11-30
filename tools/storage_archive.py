@@ -16,12 +16,13 @@ from pathlib import Path
 BUCKET = "recipe-photos"
 
 
-def request(url: str, body=None) -> bytes:
+def request(url: str, body=None, content_type="application/json") -> bytes:
     key = os.environ["RECIPE_SERVICE_ROLE_KEY"]
     headers = {"apikey": key, "authorization": "Bearer " + key}
     if body is not None:
-        headers["content-type"] = "application/json"
-    req = urllib.request.Request(url, headers=headers, data=body)
+        headers["content-type"] = content_type
+    req = urllib.request.Request(url, headers=headers, data=body,
+                                 method="POST" if body is not None else "GET")
     with urllib.request.urlopen(req, timeout=60) as response:
         return response.read()
 
@@ -57,8 +58,8 @@ def safe_path(base: Path, name: str) -> Path:
 
 
 def main() -> None:
-    if len(sys.argv) != 3 or sys.argv[1] not in ("backup", "verify"):
-        raise SystemExit("Usage: storage_archive.py backup|verify /private/archive")
+    if len(sys.argv) != 3 or sys.argv[1] not in ("backup", "verify", "restore"):
+        raise SystemExit("Usage: storage_archive.py backup|verify|restore /private/archive")
     mode, destination = sys.argv[1], Path(sys.argv[2])
     if destination.resolve().is_relative_to(Path.cwd().resolve()):
         raise SystemExit("archive must be outside the public checkout")
@@ -83,6 +84,14 @@ def main() -> None:
             blob = safe_path(destination, entry["name"]).read_bytes()
             assert len(blob) == entry["size"]
             assert hashlib.sha256(blob).hexdigest() == entry["sha256"]
+            if mode == "restore":
+                import mimetypes
+                root = os.environ["RECIPE_SUPABASE_URL"].rstrip("/")
+                path = urllib.parse.quote(entry["name"], safe="/")
+                url = root + "/storage/v1/object/" + BUCKET + "/" + path
+                request(url, blob, mimetypes.guess_type(entry["name"])[0] or "application/octet-stream")
+                restored = request(root + "/storage/v1/object/authenticated/" + BUCKET + "/" + path)
+                assert hashlib.sha256(restored).hexdigest() == entry["sha256"]
         print(f"Verified {len(manifest['objects'])} objects")
 
 

@@ -80,6 +80,16 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(preamble + "".join(p["raw"] for p in parts),
                          "Before\n## **INGREDIENTI**\nA\n###### 1. X\nB")
 
+    def test_ambiguous_or_missing_portions_disable_scaling(self):
+        for value in ("2-3", "2–3", ""):
+            with self.subTest(value=value):
+                self.source.write_text(FIXTURE.replace("|Porzioni|4|", f"|Porzioni|{value}|"))
+                recipe = parse_recipe(self.entry)
+                self.assertIsNone(recipe["base_yield"])
+                self.assertEqual(recipe["metadata"]["portions_raw"], value)
+                self.assertFalse(recipe["ingredients"][0]["scalable"])
+                self.assertEqual(recipe["ingredients"][0]["quantity"], "150")
+
 
 if __name__ == "__main__":
     unittest.main()

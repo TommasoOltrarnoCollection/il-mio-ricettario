@@ -118,11 +118,17 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     details = info(info_section)
     portions = details.get("Porzioni", "")
     yield_match = re.match(r"^\s*(\d+(?:[,.]\d+)?)(?!\s*[-–])(?:\s+(.+))?$", portions)
+    # An interval or absent serving count has no safe scaling denominator.
+    # Keep the literal source text and measured ingredient amounts unchanged.
+    if re.search(r"\d\s*[-–]\s*\d", portions):
+        yield_match = None
     difficulty = re.match(r"^\s*([1-5])\s*/\s*5", details.get("Difficoltà", ""))
     english_ingredients = translated.get("ingredients", [])
     if english_ingredients and len(english_ingredients) != len(ingredients):
         raise ValueError(f"ingredient translation count differs: {source.name}")
     for i, item in enumerate(ingredients):
+        if yield_match is None:
+            item["scalable"] = False
         if english_ingredients:
             item["text_en"] = english_ingredients[i]["text"]
             item["group_en"] = english_ingredients[i].get("group", "")

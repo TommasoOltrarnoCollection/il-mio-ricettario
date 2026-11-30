@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# CI only: destroys the disposable local stack. Never accept a linked project.
+test ! -f supabase/.branches/_current_branch
+private_dir="$(mktemp -d)"
+trap 'rm -rf -- "$private_dir"' EXIT
+export LOCAL_TEST_STATE="$private_dir/state.json"
+eval "$(supabase status -o env)"
+export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
+export RECIPE_DATABASE_URL="$DB_URL" RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+
+python tests/full_stack.py create
+bash tools/db_backup.sh "$private_dir/db"
+python tools/storage_archive.py backup "$private_dir/objects"
+python tools/storage_archive.py verify "$private_dir/objects"
+sha256sum -c "$private_dir/db/database.sha256"
+
+# Select user data from the complete custom archive. Managed schemas and RLS
+# definitions are recreated by local Supabase plus the candidate migration.
+pg_restore --list "$private_dir/db/database.dump" | python -c '
+import sys
+for line in sys.stdin:
+    fields = line.split()
+    if len(fields) < 8 or fields[3:5] != ["TABLE", "DATA"]:
+        continue
+    schema, table = fields[5:7]
+    if schema in ("public", "private") or (schema == "auth" and table in ("users", "identities")):
+        print(line, end="")
+' > "$private_dir/db/restore-data.toc"
+test -s "$private_dir/db/restore-data.toc"
+supabase stop --no-backup
+supabase start
+eval "$(supabase status -o env)"
+export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
+export RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+pg_restore --data-only --disable-triggers --no-owner --exit-on-error \
+  --use-list="$private_dir/db/restore-data.toc" --dbname="$DB_URL" "$private_dir/db/database.dump"
+python tools/storage_archive.py restore "$private_dir/objects"
+python tests/full_stack.py restored
