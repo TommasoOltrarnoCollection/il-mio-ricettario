@@ -31,6 +31,8 @@ if ! supabase start --workdir "$work" -x realtime,imgproxy,mailpit,postgres-meta
   echo 'Could not start disposable Supabase on local ports 58420–58422.' >&2
   exit 1
 fi
+supabase gen types --lang=typescript --schema public --workdir "$work" >"$work/database.ts"
+node scripts/qa/check-schema.mjs "$work"
 supabase status --workdir "$work" -o env >"$work/stack.env"
 (
   . "$work/stack.env"

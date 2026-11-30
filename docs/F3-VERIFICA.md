@@ -15,6 +15,12 @@ Il riferimento grafico è il prototipo F1 approvato il 30 novembre 2026, revisio
 | F3.09 · Backend pubblico | Il browser usa sole GET alle proiezioni pubblicate e al bucket privato. Su Supabase locale si provano sia la chiave pubblicabile sia la chiave anonima compatibile. Una ricetta pubblicata è leggibile, una bozza non appare. Le mutazioni che preparano il collaudo appartengono alla fixture privata di test. |
 | F3.10 · Accessibilità, prestazioni e grafica | Controlli axe A/AA su otto viste in entrambe le lingue per tre profili browser. Verifiche di tastiera, focus, riduzione del movimento e assenza di debordi. Confronti e misure sulla build locale sono nel [resoconto Brace](BRACE.md). |
 
+## Risultati registrati
+
+La revisione applicativa [8f8c649](https://github.com/TommasoOltrarnoCollection/il-mio-ricettario/commit/8f8c649b149de0dcc42802d2b010e4cf8ac2a90c) ha superato lint, TypeScript strict, build, 21 test unitari, 49 test browser e i 6 test dell’importatore della base. Il test di installazione controlla l’identità effettiva assegnata dal browser, lo scope sotto `/ricettario/` e l’apertura in modalità standalone.
+
+Il collaudo estrae anche i tipi TypeScript dallo schema pubblico dello stack locale. Il controllo confronta le colonne usate dalla proiezione anonima, la loro nullabilità e le relazioni con i tipi generati. Una prova negativa su un database usa e getta ha rilevato la modifica della nullabilità di `recipe_photos.alt_en`. I tipi generati vengono eliminati al termine del collaudo.
+
 ## Riproduzione
 
 `npm ci`, `npm run lint`, `npm test` e `npm run build` verificano dipendenze, codice, contratto e TypeScript strict. `npm run test:e2e` esegue Playwright sulla build sotto `/ricettario/`. `npm run test:published` e la variante `BRACE_QA_BROWSER=webkit` usano un server HTTP sintetico su loopback per produrre stati ripetibili. `bash scripts/qa/local-stack.sh` esegue il percorso browser con PostgreSQL, Auth, REST e Storage effettivi su Docker locale. I comandi e i prerequisiti sono nel [README](../README.md).
