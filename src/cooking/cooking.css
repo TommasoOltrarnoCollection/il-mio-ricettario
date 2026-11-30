@@ -1,0 +1,15 @@
+.source-notes { white-space: pre-line; overflow-wrap: anywhere; }
+.recipe-notes { margin-block-start: 1.5rem; }
+.recipe-notes h3 { margin-block-end: .5rem; }
+.timer-card h3 { overflow-wrap: anywhere; }
+.screen-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block-start: 1.25rem; }
+.screen-control .action { min-height: 44px; }
+.screen-control [aria-pressed="true"] { border-color: var(--accent); }
+.screen-control [role="status"], .screen-support { font-size: .875rem; color: var(--muted); }
+.screen-support { margin-block: 1.25rem 0; }
+.original-portions { display: inline-flex; align-items: center; min-height: 44px; margin-block-start: -.75rem; }
+
+.recipe-layout > section, .ingredient-name, .timer-fields .field { min-width: 0; }
+.recipe-layout, .kitchen-layout, .nutrition-panel, .timers-page { overflow-wrap: anywhere; }
+.recipe-page .ingredient-amount, .kitchen-page .ingredient-amount { white-space: normal; }
+.portion-control, .kitchen-page .kitchen-controls { flex-wrap: wrap; }

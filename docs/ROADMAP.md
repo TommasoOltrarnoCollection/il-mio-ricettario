@@ -5,9 +5,9 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
 | Phase | Deliverable | Acceptance gate |
 | --- | --- | --- |
 | F0 | Infrastructure and CI | Both accounts accessible, isolated repository and DB, domain/HTTPS verified, CI passing |
-| F1 | Visual concept | Explicit approval of responsive layouts and kitchen mode |
+| F1 | Visual concept | Brace approved on 30 November 2026 for responsive layouts and kitchen mode |
 | F2 | Recipe model | Versioned migrations, bilingual content, grouped ingredients, portions, nutrition, steps, linked recipes, RLS |
-| F3 | Frontend/PWA | Search, scaling, checklist, timers, favorites, share, offline and install tests |
+| F3 | Frontend/PWA | Brace implemented and verified on the PR #2 contract. See the [F3 acceptance record](F3-VERIFICA.md). |
 | F4 | Authoring | Least-privilege authenticated author, validated and idempotent writes, audit, no code permissions |
 | F5 | Migration | Inventory, complete content reconciliation, English translations, no duplicate recipes, source preservation |
 | F6 | Review | Automated tests, mobile/desktop checks, security review, independent Codex review |
@@ -62,3 +62,11 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
   private two-pass 27-recipe import, Free-plan checks and publication gates.
   `docs/FRONTEND_CONTRACT.md` defines the Brace integration boundary.
 - No SQL remotely applied, real author role granted, merge or publication.
+
+## F3 · Candidato Brace, 30 novembre 2026
+
+Il frontend riusa la base tecnica della PR #2 al commit `501371f1d24c1b21f25102592733bb0b5eb3319d`. La PR in bozza confronta il lavoro F3 con quel ramo. Schema, importazione e gestione editoriale restano di competenza della PR #2.
+
+Il collaudo usa ricette sintetiche, uno stack Supabase locale, Chromium desktop e WebKit con profili iPhone e iPad. Il percorso ospite copre la ricerca bilingue, la preparazione con dosi e spunte, i timer, i preferiti, la condivisione e la riapertura offline. La revisione grafica include il confronto con la copertina approvata. [Verifiche F3](F3-VERIFICA.md) · [Confronto visivo Brace](BRACE.md)
+
+Restano ai gate F6 e F7 il collaudo assistivo su dispositivi fisici, la revisione indipendente di rilascio, la verifica sul catalogo autorizzato e la decisione di pubblicazione.
