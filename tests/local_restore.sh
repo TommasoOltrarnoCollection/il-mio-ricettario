@@ -29,7 +29,7 @@ for line in sys.stdin:
 ' > "$private_dir/db/restore-data.toc"
 test -s "$private_dir/db/restore-data.toc"
 supabase stop --no-backup
-supabase start
+CI= supabase start
 eval "$(supabase status -o env)"
 export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
 export RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"

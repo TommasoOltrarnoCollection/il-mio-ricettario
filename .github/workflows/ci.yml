@@ -58,12 +58,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: supabase/setup-cli@v3
         with:
-          version: 2.20.3
+          version: 3.4.0
       - name: Start disposable local Auth, Storage and Postgres
         run: |
           supabase init --force
-          sed -i 's/major_version = 15/major_version = 17/' supabase/config.toml
-          grep -q 'major_version = 17' supabase/config.toml
-          supabase start
+          rm -f supabase/config.jsonc
+          printf 'project_id = "il-mio-ricettario-ci"\n[db]\nmajor_version = 17\n' > supabase/config.toml
+          CI= supabase start
+          cat supabase/supabase.lock
       - name: Exercise author identity and full local recovery
         run: bash tests/local_restore.sh
