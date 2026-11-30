@@ -14,6 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import concurrent.futures
+import time
 
 ROOT = os.environ["API_URL"].rstrip("/")
 ANON = os.environ["ANON_KEY"]
@@ -119,7 +121,14 @@ def create():
     document["id"] = rid
     document["photos"] = [{"object_path": path, "provenance": "real", "alt_it": "Prova", "alt_en": "Test"}]
     print("Publishing with separate test identity", flush=True)
-    status, response = save(document, publisher_token, publish=True, revision=1)
+    status, public_before = http("/rest/v1/recipes?select=id", token=publisher_token)
+    require(status == 200 and len(public_before) == 1, "publisher REST preflight failed")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(save, document, publisher_token, True, 1)
+        time.sleep(2)
+        if not result.done():
+            print("In-flight DB activity:", sql("select pid||':'||state||':'||coalesce(wait_event_type,'')||':'||left(query,200) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid()"), flush=True)
+        status, response = result.result()
     require(status == 200 and response[0]["saved_revision"] == 2, f"publisher failed: {status} {response!r}")
     status, recipes = http("/rest/v1/recipes?select=id,revision,status")
     require(status == 200 and len(recipes) == 1 and recipes[0]["status"] == "published", "public readback failed")
