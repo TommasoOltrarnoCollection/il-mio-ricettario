@@ -107,9 +107,10 @@ Antipasti is empty. Total source bytes: 96,809. The 27 converted sources
 reconcile exactly to the files read from Drive; all Obsidian links resolve to
 another inventoried title. Two files have nonnumeric or missing yield; the
 original wording remains available and their ingredient scaling is disabled.
-Three full English translations (Spicy BBQ Marinade, Rustic Herb & Honey
-Marinade, Slow-Cooked Pork Ribs) were reviewed against the source and passed a
-numeric inventory check. **24 English translations remain pending**, so the
+Five full English translations (Spicy BBQ Marinade, Rustic Herb & Honey
+Marinade, Slow-Cooked Pork Ribs, Carbonara and Esselunga Mini Focaccias) were
+reviewed against the source and passed a numeric inventory check.
+**22 English translations remain pending**, so the
 full migration is not ready. No photos were present in the listed
 Markdown; independent image discovery and rights/provenance review remain.
 

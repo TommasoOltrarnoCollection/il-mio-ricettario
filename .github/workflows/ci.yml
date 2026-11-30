@@ -62,6 +62,8 @@ jobs:
       - name: Start disposable local Auth, Storage and Postgres
         run: |
           supabase init --force
+          sed -i 's/major_version = 15/major_version = 17/' supabase/config.toml
+          grep -q 'major_version = 17' supabase/config.toml
           supabase start
       - name: Exercise author identity and full local recovery
         run: bash tests/local_restore.sh

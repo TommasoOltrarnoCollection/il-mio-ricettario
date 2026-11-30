@@ -32,8 +32,8 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
 - F5: 27 originals inventoried, 96,809 source bytes converted exactly in a
   private local workspace; all links resolved. Two nonnumeric/missing yields
   retain their exact source wording and disable automatic ingredient scaling.
-  Three English recipes have been translated and reviewed privately, including
-  both yield anomalies; 24 remain pending. A numeric inventory cross-check
+  Five English recipes have been translated and reviewed privately, including
+  both yield anomalies; 22 remain pending. A numeric inventory cross-check
   blocks a translation when amounts, times or nutrition figures differ.
 - Full local Supabase Auth/Storage/REST and isolated restore rehearsal are
   exercised by a dedicated CI job. Consult the current run before treating
