@@ -14,5 +14,5 @@ pg_dump --dbname="$RECIPE_DATABASE_URL" --format=custom --no-owner \
   --schema=public --schema=private --schema=auth --schema=storage \
   --file="$1/database.dump"
 pg_restore --list "$1/database.dump" > "$1/database.toc"
-sha256sum "$1/database.dump" > "$1/database.sha256"
+(cd "$1" && sha256sum database.dump > database.sha256)
 echo "Database archive written. Back up Storage bytes separately and test a local restore." >&2
