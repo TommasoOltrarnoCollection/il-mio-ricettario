@@ -30,3 +30,11 @@ Technical CLI: `node tools/author_submit.mjs /private/recipe.json draft` (or
 `publish` only with authorization), using securely supplied
 `RECIPE_SUPABASE_URL`, `RECIPE_SUPABASE_PUBLISHABLE_KEY` and a short-lived
 `RECIPE_AUTHOR_ACCESS_TOKEN`. Never copy these into chat, logs or git.
+
+Local rehearsal on 30 November 2026: an Auth test author saved a draft through
+this CLI and verified its readback. A separate test publisher published the
+recipe with a private Storage photo; anonymous access was denied before and
+allowed after publication. A stale revision returned HTTP 409. After backup,
+destruction and restoration of the isolated stack, Auth login, author role,
+version history, RLS and image bytes were checked again. This is not a grant
+to Antonino and is not authorization to publish any real recipe.

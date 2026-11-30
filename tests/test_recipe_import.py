@@ -63,8 +63,13 @@ class ImportTests(unittest.TestCase):
         self.assertNotIn("unresolved_link", [a["kind"] for a in report["anomalies"]])
 
     def test_translation_requires_complete_review(self):
+        english = (FIXTURE.replace("INGREDIENTI", "INGREDIENTS")
+                   .replace("Per la salsa", "For the sauce")
+                   .replace("Pomodori – 150 g", "Tomatoes — 150 g")
+                   .replace("Sale – q.b.", "Salt — to taste")
+                   .replace("Tagliare", "Slice"))
         translation = {"opaque-source-id": {
-            "title": "Tomatoes", "markdown": FIXTURE.replace("Tagliare", "Slice"),
+            "title": "Tomatoes", "markdown": english,
             "reviewed": True,
             "ingredients": [{"text": "Tomatoes — 150 g", "group": "For the sauce"},
                             {"text": "Salt — to taste", "group": "For the sauce"}]}}
@@ -73,7 +78,10 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(item["en"]["translation_state"], "reviewed")
         translation["opaque-source-id"]["markdown"] = translation["opaque-source-id"]["markdown"].replace("150", "250")
         self.assertFalse(parse_recipe(self.entry, translation)["_can_publish"])
-        translation["opaque-source-id"]["markdown"] = FIXTURE.replace("Tagliare", "Slice")
+        translation["opaque-source-id"]["markdown"] = english
+        translation["opaque-source-id"]["markdown"] = english.replace("[[Pane]]", "[[Bread]]")
+        self.assertFalse(parse_recipe(self.entry, translation)["_can_publish"])
+        translation["opaque-source-id"]["markdown"] = english
         translation["opaque-source-id"]["ingredients"].pop()
         with self.assertRaisesRegex(ValueError, "ingredient translation count"):
             parse_recipe(self.entry, translation)
@@ -92,6 +100,14 @@ class ImportTests(unittest.TestCase):
                 self.assertEqual(recipe["metadata"]["portions_raw"], value)
                 self.assertFalse(recipe["ingredients"][0]["scalable"])
                 self.assertEqual(recipe["ingredients"][0]["quantity"], "150")
+
+    def test_ingredient_section_prose_stays_in_source_not_scaling(self):
+        source = FIXTURE.replace("## PREPARAZIONE", "You may replace 30 g of nuts with 30 g of pecans.\n## PREPARAZIONE")
+        self.source.write_text(source, encoding="utf-8")
+        recipe = parse_recipe(self.entry)
+        self.assertEqual(len(recipe["ingredients"]), 2)
+        self.assertIn("30 g of pecans", recipe["original_markdown"])
+        self.assertIn("30 g of pecans", "".join(p["raw"] for p in recipe["it"]["sections"]))
 
 
 if __name__ == "__main__":

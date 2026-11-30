@@ -96,6 +96,10 @@ def parse_ingredients(markdown: str) -> list[dict]:
         if not stripped:
             continue
         parts = PARTS.split(stripped, maxsplit=1)
+        # Free-form notes inside the ingredients section remain in the lossless
+        # Markdown sections, but are not an ingredient or a scaling operand.
+        if len(parts) < 2:
+            continue
         amount = QUANTITY.match(parts[1]) if len(parts) > 1 else None
         items.append({
             "ordinal": len(items), "group_it": group, "group_en": "",
@@ -145,7 +149,19 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     )
     number_match = (number_inventory(raw) == number_inventory(translated["markdown"])
                     if translated.get("markdown") else False)
-    if not number_match:
+    structure_match = False
+    link_match = False
+    if translated.get("markdown"):
+        english_parts = sections(translated["markdown"])[1]
+        english_lines = parse_ingredients(section_named(english_parts, "INGREDIENTS"))
+        structure_match = (len(parts) == len(english_parts)
+                           and [p["level"] for p in parts] == [p["level"] for p in english_parts]
+                           and len(english_lines) == len(ingredients)
+                           and all(a["text_en"] == b["text_it"] and
+                                   a["group_en"] == b["group_it"]
+                                   for a, b in zip(ingredients, english_lines)))
+        link_match = Counter(LINK.findall(raw)) == Counter(LINK.findall(translated["markdown"]))
+    if not (number_match and structure_match and link_match):
         en_complete = False
     return {
         "slug": slugify(entry["title"]),
@@ -177,6 +193,8 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
                   for i, title in enumerate(LINK.findall(raw))],
         "photos": translated.get("photos", []),
         "_translation_numbers_match": number_match,
+        "_translation_structure_match": structure_match,
+        "_translation_links_match": link_match,
         "_can_publish": en_complete,
     }
 
@@ -206,6 +224,10 @@ def build(manifest: list[dict], translations: dict | None = None) -> tuple[list[
             issues.append({"kind": "english_translation_pending", "source_key": entry["source_key"]})
         if recipe["en"] and not recipe["_translation_numbers_match"]:
             issues.append({"kind": "translation_number_mismatch", "source_key": entry["source_key"]})
+        if recipe["en"] and not recipe["_translation_structure_match"]:
+            issues.append({"kind": "translation_structure_mismatch", "source_key": entry["source_key"]})
+        if recipe["en"] and not recipe["_translation_links_match"]:
+            issues.append({"kind": "translation_link_mismatch", "source_key": entry["source_key"]})
         if not recipe["base_yield"]:
             issues.append({"kind": "non_numeric_yield", "source_key": entry["source_key"]})
     by_title = {slugify(r["it"]["title"]): r for r in recipes}

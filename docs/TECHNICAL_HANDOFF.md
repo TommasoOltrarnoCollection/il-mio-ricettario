@@ -89,15 +89,19 @@ GitHub Action artifact or attach it to a public issue/PR.
    maintenance window; avoid destructive ad hoc down migrations.
 
 The first GitHub Actions job uses disposable PostgreSQL 17 with Auth/Storage
-stubs. A separate `supabase-local` job starts the complete local stack and
-exercises real Auth test identities, the author CLI, publisher separation,
-Storage photo access and a local database plus object backup/restore. The
-local rehearsal recreates Supabase managed schemas and candidate RLS through
-the migration, then restores Auth and recipe table data and object bytes;
-it checks resulting policy behavior. This does not establish that the managed
-schema DDL/ACL archive can be restored over an arbitrary existing live system.
-Consult the CI run for the actual outcome. No backup script was run against
-the remote project.
+stubs. A separate `supabase-local` job starts a complete local PostgreSQL 17
+stack. In CI run `46479517905`, both test identities logged into Auth, the
+author CLI created and read back a draft, only the test publisher could publish,
+the private photo became anonymously readable only after publication, and a
+stale revision returned HTTP 409. An actual custom database archive including
+Auth and Storage metadata was SHA-256 checked; one object was archived and
+verified by hash. The stack was destroyed and recreated, Auth users and
+identities, recipe data and the object bytes were restored, a policy was
+recreated from the dump, and all candidate RLS policy definitions matched the
+pre-backup fingerprint. Auth login, assigned roles, versions, public reads,
+photo bytes and direct-write denial passed after recovery. Managed schemas
+were rebuilt by local Supabase and the migration; this is not a rehearsal of
+overwriting the live managed schema DDL. No script contacted the remote project.
 
 ## Current inventory and anomalies
 
@@ -107,11 +111,14 @@ Antipasti is empty. Total source bytes: 96,809. The 27 converted sources
 reconcile exactly to the files read from Drive; all Obsidian links resolve to
 another inventoried title. Two files have nonnumeric or missing yield; the
 original wording remains available and their ingredient scaling is disabled.
-Five full English translations (Spicy BBQ Marinade, Rustic Herb & Honey
-Marinade, Slow-Cooked Pork Ribs, Carbonara and Esselunga Mini Focaccias) were
-reviewed against the source and passed a numeric inventory check.
-**22 English translations remain pending**, so the
-full migration is not ready. No photos were present in the listed
+All 27 English translations have been reviewed against the source and passed
+numeric, Markdown heading, grouped ingredient and wiki target checks. The
+private reconciliation records 308 structured ingredient rows and 12 resolved
+links. A prose note about substituting pecans in the apple cake stays in the
+lossless IT/EN sections without becoming a scalable ingredient. The two
+non-numeric yield alerts remain intentional documentation of the originals;
+all 27 records satisfy the importer's publication data gate. No photos were
+present in the listed
 Markdown; independent image discovery and rights/provenance review remain.
 
 ## Approval gates
