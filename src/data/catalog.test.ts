@@ -1,0 +1,209 @@
+import { describe, expect, it, vi } from 'vitest'
+import { loadPublished, publicConfig, readPhoto } from './catalog'
+import { demoRecipes } from './demo'
+import { formatIngredientQuantity, searchRecipes } from './model'
+import { mapPublishedRow, storagePhotoPath } from './published'
+
+const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
+function published(id = 'a') {
+  return {
+    id, slug: 'pane-' + id, status: 'published', category:'pane-schiacciata', revision:2, base_yield:4,
+    yield_unit:'porzioni', portions_raw:'4', difficulty:2, info_raw:'| Tempo totale | 1 ora 5 min |',
+    recipe_texts: [
+      {locale:'it', translation_state:'original', title:'Pane al rosmarino', description:'Una pagnotta.',
+        sections:[
+          {level:2, heading:'PREPARAZIONE', raw:'## PREPARAZIONE\n'},
+          {level:6, heading:'1. Impasto', raw:'###### 1. Impasto\nImpasta la farina.\n'},
+          {level:2, heading:'CONSIGLI', raw:'## CONSIGLI\nFai raffreddare.\n'},
+          {level:2, heading:'VALORI NUTRIZIONALI', raw:'## VALORI NUTRIZIONALI\n|Valori|x 100 g|x porzione|\n|---|---|---|\n|Kcal|100|300|'},
+        ]},
+      {locale:'en', translation_state:'reviewed', title:'Rosemary bread', description:'A loaf.',
+        sections:[], translated_markdown:'## Method\n###### 1. Knead\nKnead the flour.\n## Tips\nAllow to cool.\n## Nutrition\n|Nutrient|Per 100 g|Per serving|\n|Energy|100 kcal|300 kcal|'},
+    ],
+    recipe_ingredients:[
+      {ordinal:2, group_it:'Impasto', group_en:'Dough', text_it:'Sale – q.b.', text_en:'Salt — to taste', quantity:null, unit:null, scalable:false},
+      {ordinal:0, group_it:'Impasto', group_en:'Dough', text_it:'Farina – 350 g', text_en:'Flour — 350 g', quantity:'350', unit:'g', scalable:true},
+    ],
+    recipe_links:[{ordinal:0, target_recipe_id:'b'}, {ordinal:1, target_recipe_id:'secret'}],
+    recipe_photos:[{ordinal:0, object_path:'author/prova.webp', alt_it:'Una pagnotta', alt_en:'A loaf', provenance:'real'}],
+  }
+}
+const memory = () => {
+  const values = new Map<string,string>()
+  return {getItem:(k: string) => values.get(k) ?? null, setItem:(k:string,v:string) => {values.set(k,v)}, removeItem:(k:string)=>{values.delete(k)}}
+}
+
+describe('Brace catalog', () => {
+  it('requires a public frontend key and valid endpoint, and allows a local anonymous test stack', () => {
+    expect(publicConfig('', '')).toBeNull()
+    expect(() => publicConfig(config.url, 'sb_secret_test')).toThrow()
+    expect(() => publicConfig('http://remote.invalid', config.key)).toThrow()
+    expect(() => publicConfig('https://user:pw@example.invalid', config.key)).toThrow()
+    expect(publicConfig('http://127.0.0.1:54321', config.key)?.url).toBe('http://127.0.0.1:54321')
+  })
+  it('finds both languages and accentless queries and scales demo ingredients from four to six', () => {
+    expect(searchRecipes(demoRecipes,'rosemary farina').map(recipe=>recipe.id)).toEqual(['bread'])
+    expect(searchRecipes(demoRecipes,'tiramisu').map(recipe=>recipe.id)).toEqual(['dessert'])
+    const flour = demoRecipes[1].ingredients[0].items[0]
+    expect(formatIngredientQuantity(flour,4,6,'it')).toBe('750 g')
+    expect(formatIngredientQuantity({...flour, amount:0.0001}, 10, 1, 'it')).toBe('0,00001 g')
+  })
+  it('maps PR #2 section records, reviewed English Markdown, timing, notes, photos and original nutrition', () => {
+    const recipe = mapPublishedRow(published())!
+    expect(recipe.steps).toEqual([{title:{it:'Impasto',en:'Knead'},text:{it:'Impasta la farina.',en:'Knead the flour.'},timer:0}])
+    expect(recipe.minutes).toBe(65)
+    expect(recipe.notes.en).toContain('Allow to cool.')
+    expect(recipe.nutrition?.raw?.en).toContain('300 kcal')
+    expect(recipe.nutrition?.per100g).toEqual({kcal:100})
+    expect(recipe.nutrition?.perServing).toEqual({kcal:300})
+    expect(recipe.imageCredit.it).toBe('Fotografia reale')
+    expect(recipe.ingredients[0].items[0].id).toBe('2/0')
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'en')).toBe('525 g')
+    expect(recipe.ingredients[0].items[1].name.en).toBe('Salt — to taste')
+    const ambiguous = published()
+    ambiguous.recipe_ingredients[1].text_it = 'Farina – 350 g circa'
+    expect(mapPublishedRow(ambiguous)?.ingredients[0].items[0].scalable).toBe(false)
+    expect(mapPublishedRow({...published(),status:'draft'})).toBeNull()
+    const pending = published()
+    pending.recipe_texts[1].translation_state = 'pending'
+    expect(mapPublishedRow(pending)).toBeNull()
+  })
+  it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
+    const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
+      recipe_photos:[{ordinal:0,object_path:'../private.jpg',provenance:'real'}]})!
+    expect(recipe.servings).toBeNull()
+    expect(recipe.yieldLabel.it).toBe('2–3')
+    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina – 350 g'},scalable:false,amount:null})
+    expect(recipe.image).toBe('')
+    expect(storagePhotoPath('/bad.jpg')).toBe(false)
+    const loaves = mapPublishedRow({...published(), base_yield:2, yield_unit:'pagnotte', portions_raw:'2 pagnotte'})!
+    expect(loaves.servings).toBeNull()
+    expect(loaves.yieldLabel.en).toBe('Original (IT) · 2 pagnotte')
+  })
+  it('issues only projected, paged GETs; caches published rows and resolves only published links', async () => {
+    const storage = memory()
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()]))
+      .mockResolvedValueOnce(Response.json([published('b'),{...published('secret'),status:'draft'}]))
+      .mockResolvedValueOnce(Response.json([]))
+    const live = await loadPublished(config,undefined,request,storage)
+    expect(live.source).toBe('published')
+    expect(live.recipes[0].related).toEqual([{id:'b', sourceTitle:''}])
+    expect(live.recipes).toHaveLength(2)
+    for (const [input, options] of request.mock.calls) {
+      const url = new URL(String(input))
+      expect(url.pathname).toBe('/rest/v1/recipes')
+      expect(url.searchParams.get('status')).toBe('eq.published')
+      expect(url.searchParams.get('select')).not.toMatch(/source_sha256|created_by|\*/)
+      expect(options?.method).toBe('GET')
+      expect(options?.headers).toEqual({apikey:config.key})
+    }
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('disconnected'))
+    expect((await loadPublished(config,undefined,offline,storage)).recipes).toEqual(live.recipes)
+    expect((await loadPublished(config,undefined,vi.fn<typeof fetch>().mockResolvedValue(Response.json([])),storage)).recipes).toEqual([])
+    expect((await loadPublished(config,undefined,offline,storage)).recipes).toEqual([])
+  })
+  it('keeps unresolved citations as source text without a destination and preserves original photo/creation order', async () => {
+    const source = {...published('a'), created_at: '2026-01-01', recipe_links: [
+      {ordinal: 0, target_recipe_id: 'b', target_title_it: 'Ricetta disponibile'},
+      {ordinal: 1, target_recipe_id: 'private-id', target_title_it: 'Citazione nella fonte'},
+      {ordinal: 2, target_recipe_id: null, target_title_it: 'Ancora da collegare'},
+    ], recipe_photos: [
+      {ordinal: 2, object_path: 'author/a.png', provenance: 'generated', alt_it: 'Altra', alt_en: 'Second'},
+      {ordinal: 1, object_path: 'author/b.png', provenance: 'real', alt_it: 'Prima', alt_en: 'First'},
+    ]}
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([source, {...published('b'), created_at: '2026-01-02'}])).mockResolvedValueOnce(Response.json([]))
+    const {recipes} = await loadPublished(config, undefined, request, memory())
+    expect(recipes.map(recipe => recipe.id)).toEqual(['b', 'a'])
+    expect(recipes[1].related).toEqual([{id:'b', sourceTitle:'Ricetta disponibile'}, {id:null, sourceTitle:'Citazione nella fonte'}, {id:null, sourceTitle:'Ancora da collegare'}])
+    expect(recipes[1].image).toBe('author/b.png')
+    expect(recipes[1].additionalPhotos?.[0]).toMatchObject({image:'author/a.png', imageAlt:{en:'Second'}, imageCredit:{en:'Generated image'}})
+  })
+  it('retains substitutions and tables from imported ingredient sections without duplicating checklist lines', () => {
+    const source = published()
+    source.recipe_texts[0].sections = [{level:2, heading:'INGREDIENTI', raw:'## INGREDIENTI\n'},
+      {level:4, heading:'Impasto', raw:'#### Impasto\n- Farina – 350 g\n- Sale – q.b.\nIn alternativa, usa la semola.\n| Farine | Tipo |'}, ...source.recipe_texts[0].sections]
+    const recipe = mapPublishedRow(source)!
+    expect(recipe.ingredientNotes?.it).toBe('### Impasto\nIn alternativa, usa la semola.\n| Farine | Tipo |')
+    expect(recipe.steps).toHaveLength(1)
+    expect(recipe.ingredients[0].items).toHaveLength(2)
+    expect(mapPublishedRow({...source, revision:3})?.ingredients[0].items[0].id).not.toBe(recipe.ingredients[0].items[0].id)
+  })
+  it('supports separate structured ingredient names and method headings nested under preparation', () => {
+    const source = published()
+    source.recipe_ingredients[1].text_it = 'Farina'
+    source.recipe_ingredients[1].text_en = 'Flour'
+    source.recipe_texts[0].sections = [
+      {level:2, heading:'PREPARAZIONE', raw:'## PREPARAZIONE\n'},
+      {level:3, heading:'Preparazione del forno', raw:'### Preparazione del forno\nPreriscalda.'},
+      {level:3, heading:'Inforna', raw:'### Inforna\n'},
+      {level:3, heading:'Servi', raw:'### Servi\nServi caldo.'},
+    ]
+    const recipe = mapPublishedRow(source)!
+    expect(recipe.steps.map(step => step.text.it)).toEqual(['Preriscalda.', 'Inforna', 'Servi caldo.'])
+    expect(recipe.ingredients[0].items[0].name).toEqual({it:'Farina', en:'Flour'})
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'it')).toBe('525 g')
+    const fixed = mapPublishedRow({...source, base_yield:null})!.ingredients[0].items[0]
+    expect(fixed.scalable).toBe(false)
+    expect(formatIngredientQuantity(fixed, null, null, 'en')).toBe('350 g')
+  })
+  it('does not silently substitute demo recipes or reuse an explicitly denied catalog', async () => {
+    const storage = memory()
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))
+    await loadPublished(config,undefined,request,storage)
+    const denied = vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:403}))
+    await expect(loadPublished(config,undefined,denied,storage)).rejects.toThrow()
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'))
+    await expect(loadPublished(config,undefined,offline,storage)).rejects.toThrow()
+  })
+})
+
+it('tracks persistence availability without breaking an online read when storage is full', async () => {
+  const storage = {getItem: () => null, removeItem: () => {}, setItem: () => { throw new Error('Quota exceeded') }}
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json([]))
+  expect((await loadPublished(config, undefined, request, storage)).offlineAvailable).toBe(false)
+})
+
+it('handles a stalled request using a previous publication and keeps caller cancellation distinct', async () => {
+  const storage = memory()
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))
+  await loadPublished(config, undefined, request, storage)
+  const pending: typeof fetch = (_, options) => new Promise((_resolve, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {once:true})
+  })
+  vi.useFakeTimers()
+  try {
+    const attempt = loadPublished(config, undefined, pending, storage)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect((await attempt).source).toBe('offline')
+    const controller = new AbortController()
+    const cancelled = loadPublished(config, controller.signal, pending, storage)
+    controller.abort()
+    await expect(cancelled).rejects.toMatchObject({name:'AbortError'})
+  } finally { vi.useRealTimers() }
+})
+
+it('rechecks photo access, uses the cached revision on disconnection and purges removed publications', async () => {
+  const responses = new Map<string, Response>()
+  const cache = {
+    put: async (key: string, value: Response) => { responses.set(key, value) },
+    match: async (key: string) => responses.get(key)?.clone(),
+    delete: async (key: string | Request) => responses.delete(typeof key === 'string' ? key : key.url),
+    keys: async () => [...responses.keys()].map(url => new Request(url)),
+  }
+  vi.stubGlobal('caches', {open: async () => cache, has: async () => true})
+  try {
+    const live = vi.fn<typeof fetch>().mockImplementation(async () => new Response('fixture', {headers:{'content-type':'image/jpeg'}}))
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'))
+    const denied = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, {status:403}))
+    const path = 'author/image.jpg', signal = new AbortController().signal
+    expect(await (await readPhoto(config, path, 1, signal, live)).text()).toBe('fixture')
+    expect(await (await readPhoto(config, path, 1, signal, offline)).text()).toBe('fixture')
+    await expect(readPhoto(config, path, 2, signal, offline)).rejects.toThrow()
+    await expect(readPhoto(config, path, 1, signal, denied)).rejects.toThrow()
+    await expect(readPhoto(config, path, 1, signal, offline)).rejects.toThrow()
+    await readPhoto(config, path, 2, signal, live)
+    await readPhoto({...config, url:'https://another.invalid'}, path, 2, signal, live)
+    await loadPublished(config, undefined, vi.fn<typeof fetch>().mockResolvedValue(Response.json([])), memory())
+    expect([...responses.keys()]).toEqual(['https://another.invalid/storage/v1/object/authenticated/recipe-photos/author/image.jpg?revision=2'])
+  } finally { vi.unstubAllGlobals() }
+})

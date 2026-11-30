@@ -1,0 +1,7 @@
+.pwa-tools {display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;color:var(--ink)}
+.pwa-open {min-height:44px;padding:.5rem .25rem;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.install-dialog {max-height:85dvh;overflow:auto}
+.install-dialog h3 {margin:1.25rem 0 .25rem;font-size:1.25rem;color:var(--accent)}
+.install-dialog p {margin:.4rem 0 .8rem}.install-dialog .action {margin:.5rem .4rem 0 0}
+
+.cached-note {max-width:var(--site-width);margin:auto;padding:.5rem var(--gutter);color:var(--accent);font-size:.9rem}
