@@ -49,6 +49,7 @@ create table public.recipe_texts (
   sections jsonb not null default '[]'::jsonb check (jsonb_typeof(sections) = 'array'),
   primary key (recipe_id, locale)
 );
+create unique index recipe_text_unique_title on public.recipe_texts(locale, lower(btrim(title)));
 create table public.recipe_ingredients (
   recipe_id uuid not null references public.recipes(id) on delete cascade,
   ordinal integer not null check (ordinal >= 0),
@@ -121,7 +122,8 @@ revoke all on private.recipe_authors, private.recipe_sources,
 grant select on public.recipes, public.recipe_texts, public.recipe_ingredients,
   public.recipe_links, public.recipe_photos to anon, authenticated;
 create policy recipe_read on public.recipes for select to anon, authenticated
-  using (status = 'published' or (select private.is_author(false)));
+  using (status = 'published' or (select private.is_author(true)) or
+    ((select private.is_author(false)) and created_by = (select auth.uid())));
 create policy text_read on public.recipe_texts for select to anon, authenticated
   using (exists(select 1 from public.recipes r where r.id = recipe_id));
 create policy ingredient_read on public.recipe_ingredients for select to anon, authenticated
@@ -180,6 +182,8 @@ begin
     v_id := (p_document->>'id')::uuid;
     select * into v_old from public.recipes where id = v_id for update;
     if not found then raise exception 'recipe not found'; end if;
+    if v_old.created_by is distinct from v_actor and not private.is_author(true) then
+      raise exception 'recipe belongs to another author' using errcode='42501'; end if;
     if p_expected_revision is distinct from v_old.revision then
       -- A stale client edit is an HTTP conflict, not a serialization failure.
       -- SQLSTATE 40001 would make PostgREST retry the request indefinitely.
@@ -193,11 +197,11 @@ begin
   end if;
   v_source := nullif(trim(p_document->>'source_key'),'');
   v_category := p_document->>'category';
-  if exists(select 1 from private.recipe_sources where recipe_id=v_id)
-     and (not private.is_author(true) or
-          v_source is distinct from
-            (select source_key from private.recipe_sources where recipe_id=v_id))
-    then raise exception 'imported source identity is immutable' using errcode='42501'; end if;
+  if exists(select 1 from private.recipe_sources s where s.recipe_id=v_id and
+       (not private.is_author(true) or v_source is distinct from s.source_key or
+        p_document->>'source_sha256' is distinct from s.source_sha256 or
+        p_document->>'original_markdown' is distinct from s.original_markdown))
+    then raise exception 'imported source identity and content are immutable' using errcode='42501'; end if;
   if v_source is not null and exists (
       select 1 from private.recipe_sources where source_key = v_source and recipe_id <> v_id)
     then raise exception 'duplicate source key' using errcode='23505'; end if;
@@ -240,6 +244,9 @@ begin
   end loop;
   if p_publish and exists(select 1 from public.recipe_ingredients
       where recipe_id=v_id and text_en='') then raise exception 'ingredient translations missing'; end if;
+  if (select base_yield from public.recipes where id=v_id) is null and
+     exists(select 1 from public.recipe_ingredients where recipe_id=v_id and scalable)
+    then raise exception 'base yield required for scaling'; end if;
   delete from public.recipe_links where recipe_id=v_id;
   for v_link in select value from jsonb_array_elements(coalesce(p_document->'links','[]'::jsonb)) loop
     insert into public.recipe_links(recipe_id,ordinal,target_recipe_id,target_title_it)

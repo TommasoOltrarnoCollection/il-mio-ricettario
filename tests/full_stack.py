@@ -21,6 +21,7 @@ SERVICE = os.environ["SERVICE_ROLE_KEY"]
 DB = os.environ["DB_URL"]
 EMAIL = "antonino-local-test@example.invalid"
 PUBLISHER_EMAIL = "publisher-local-test@example.invalid"
+SECOND_AUTHOR_EMAIL = "second-author-local-test@example.invalid"
 PASSWORD = "Local-test-only-87!Recover"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=")
 
@@ -88,8 +89,9 @@ def create():
     print("Creating disposable Auth identities", flush=True)
     author = create_user(EMAIL)
     publisher = create_user(PUBLISHER_EMAIL)
-    sql(f"insert into private.recipe_authors(user_id,can_publish) values ('{author}',false),('{publisher}',true)")
-    author_token, publisher_token = login(EMAIL), login(PUBLISHER_EMAIL)
+    second_author = create_user(SECOND_AUTHOR_EMAIL)
+    sql(f"insert into private.recipe_authors(user_id,can_publish) values ('{author}',false),('{publisher}',true),('{second_author}',false)")
+    author_token, publisher_token, second_token = login(EMAIL), login(PUBLISHER_EMAIL), login(SECOND_AUTHOR_EMAIL)
     document = recipe()
     payload_file = os.path.join(os.path.dirname(os.environ["LOCAL_TEST_STATE"]), "recipe.json")
     with open(payload_file, "w", encoding="utf-8") as out:
@@ -105,6 +107,16 @@ def create():
     rid = saved["id"]
     print("Author CLI draft verified", flush=True)
     require(http("/rest/v1/recipes?select=id", key=ANON)[1] == [], "anonymous draft disclosure")
+    require(http("/rest/v1/recipes?select=id", token=second_token)[1] == [], "another author saw private draft")
+    another_document = dict(document, id=rid)
+    status, _ = save(another_document, second_token, revision=1)
+    require(status == 403, f"another author edited draft: HTTP {status}")
+    duplicate = dict(document, slug="same-title-other-slug")
+    status, _ = save(duplicate, author_token)
+    require(status == 409, f"duplicate title was accepted: HTTP {status}")
+    bad_yield = dict(document, slug="unscalable", base_yield=None)
+    status, _ = save(bad_yield, author_token)
+    require(status >= 400, "scaling without base yield was accepted")
     status, response = save(document, author_token, publish=True)
     require(status >= 400, "author could publish")
     status, _ = http("/rest/v1/recipes", token=author_token, method="POST", body=document)
@@ -129,9 +141,23 @@ def create():
     require(status == 200 and blob == PNG, f"public photo readback failed: {status}")
     status, response = save(document, publisher_token, publish=True, revision=1)
     require(status == 409, f"stale update should return HTTP 409, got {status}")
-    require(sql("select count(*) from private.recipe_versions") == "2", "revision log mismatch")
+    imported = recipe()
+    imported["slug"] = "local-imported-source"
+    imported["it"]["title"] = "Fonte locale"
+    imported["en"]["title"] = "Local source"
+    imported["source_key"] = "local-test-source"
+    imported["original_markdown"] = "## INGREDIENTI\nPomodoro – 1 pz\n"
+    imported["source_sha256"] = hashlib.sha256(imported["original_markdown"].encode()).hexdigest()
+    status, response = save(imported, publisher_token)
+    require(status == 200, f"publisher source import failed: {status} {response!r}")
+    altered = dict(imported, id=response[0]["saved_id"], original_markdown="altered source")
+    altered["source_sha256"] = hashlib.sha256(altered["original_markdown"].encode()).hexdigest()
+    status, _ = save(altered, publisher_token, revision=1)
+    require(status == 403, f"original source was mutable: HTTP {status}")
+    require(sql("select count(*) from private.recipe_versions") == "3", "revision log mismatch")
     with open(os.environ["LOCAL_TEST_STATE"], "w", encoding="utf-8") as out:
         json.dump({"recipe_id": rid, "author_id": author, "publisher_id": publisher,
+                   "second_author_id": second_author,
                    "photo_path": path, "sha256": hashlib.sha256(PNG).hexdigest()}, out)
     print("PASS: local Auth identity, least privilege, draft, publish, Storage visibility, versions")
 
@@ -142,8 +168,9 @@ def restored():
     token = login(EMAIL)
     status, response = http("/rest/v1/recipes?select=id,revision,status", token=token)
     require(status == 200 and len(response) == 1 and response[0]["id"] == state["recipe_id"], "recipe restore mismatch")
-    require(sql("select count(*) from private.recipe_authors") == "2", "author ACL rows not restored")
-    require(sql("select count(*) from private.recipe_versions") == "2", "version history not restored")
+    require(sql("select count(*) from private.recipe_authors") == "3", "author ACL rows not restored")
+    require(sql("select count(*) from private.recipe_versions") == "3", "version history not restored")
+    require(sql("select count(*) from private.recipe_sources") == "1", "immutable source not restored")
     require(sql("select count(*) from pg_policies where schemaname='public' and tablename='recipes'") == "1", "RLS policy missing")
     status, blob = http("/storage/v1/object/authenticated/recipe-photos/" + state["photo_path"], key=ANON)
     require(status == 200 and hashlib.sha256(blob).hexdigest() == state["sha256"], "photo byte restore mismatch")

@@ -10,7 +10,18 @@ export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
 export RECIPE_DATABASE_URL="$DB_URL" RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
 policy_fingerprint() {
   psql -X -A -t -v ON_ERROR_STOP=1 "$DB_URL" -c \
-    "select md5(string_agg(schemaname||'.'||tablename||':'||policyname||':'||roles::text||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,''), E'\\n' order by schemaname,tablename,policyname)) from pg_policies where policyname like 'recipe_%'"
+    "select md5(string_agg(item, E'\\n' order by item)) from (
+       select 'policy:'||schemaname||'.'||tablename||':'||policyname||':'||roles::text||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,'') as item
+         from pg_policies where (schemaname='public' and tablename like 'recipe%') or (schemaname='storage' and policyname like 'recipe_photo_storage_%')
+       union all
+       select 'rls:'||n.nspname||'.'||c.relname||':'||c.relrowsecurity::text
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+         where n.nspname in ('public','private') and c.relkind='r' and c.relname like 'recipe%'
+       union all
+       select 'grant:'||table_schema||'.'||table_name||':'||grantee||':'||privilege_type
+         from information_schema.table_privileges
+         where table_schema in ('public','private') and table_name like 'recipe%' and grantee in ('anon','authenticated')
+     ) candidate_acl"
 }
 
 python tests/full_stack.py create
