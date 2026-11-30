@@ -8,8 +8,13 @@ export LOCAL_TEST_STATE="$private_dir/state.json"
 eval "$(supabase status -o env)"
 export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
 export RECIPE_DATABASE_URL="$DB_URL" RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+policy_fingerprint() {
+  psql -X -A -t -v ON_ERROR_STOP=1 "$DB_URL" -c \
+    "select md5(string_agg(schemaname||'.'||tablename||':'||policyname||':'||roles::text||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,''), E'\\n' order by schemaname,tablename,policyname)) from pg_policies where policyname like 'recipe_%'"
+}
 
 python tests/full_stack.py create
+acl_before="$(policy_fingerprint)"
 bash tools/db_backup.sh "$private_dir/db"
 python tools/storage_archive.py backup "$private_dir/objects"
 python tools/storage_archive.py verify "$private_dir/objects"
@@ -33,12 +38,22 @@ for _, line in sorted(rows, key=lambda item: item[0]):
     print(line, end="")
 ' > "$private_dir/db/restore-data.toc"
 test -s "$private_dir/db/restore-data.toc"
+# Prove that the archive, rather than just a fresh migration, can reinstate an
+# actual policy definition. All other candidate policies are compared below.
+pg_restore --list "$private_dir/db/database.dump" | \
+  awk '$4=="POLICY" && $5=="public" && $6=="recipes" && $7=="recipe_read"' \
+  > "$private_dir/db/restore-policy.toc"
+test -s "$private_dir/db/restore-policy.toc"
 supabase stop --no-backup
 CI= supabase start
 eval "$(supabase status -o env)"
 export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY
 export RECIPE_SUPABASE_URL="$API_URL" RECIPE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+psql -X -v ON_ERROR_STOP=1 "$DB_URL" -c 'drop policy recipe_read on public.recipes'
+pg_restore --no-owner --exit-on-error --use-list="$private_dir/db/restore-policy.toc" \
+  --dbname="$DB_URL" "$private_dir/db/database.dump"
 pg_restore --data-only --no-owner --exit-on-error \
   --use-list="$private_dir/db/restore-data.toc" --dbname="$DB_URL" "$private_dir/db/database.dump"
 python tools/storage_archive.py restore "$private_dir/objects"
+test "$(policy_fingerprint)" = "$acl_before"
 python tests/full_stack.py restored
