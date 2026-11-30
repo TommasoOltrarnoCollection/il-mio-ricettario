@@ -11,7 +11,9 @@ if (!file || !['draft', 'publish'].includes(action)) {
 const root = process.env.RECIPE_SUPABASE_URL;
 const key = process.env.RECIPE_SUPABASE_PUBLISHABLE_KEY;
 const token = process.env.RECIPE_AUTHOR_ACCESS_TOKEN;
-if (!root || !key || !token || !/^https:\/\//.test(root)) {
+// Plain HTTP is permitted solely for the disposable loopback Supabase stack.
+if (!root || !key || !token || !(/^https:\/\//.test(root) ||
+    /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(root))) {
   throw new Error('Missing trusted URL, publishable key or author session');
 }
 const payload = JSON.parse(await readFile(file, 'utf8'));

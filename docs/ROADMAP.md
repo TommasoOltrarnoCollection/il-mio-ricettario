@@ -30,8 +30,14 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
   Antonino instructions in `docs/ANTONINO_HANDOFF_DRAFT.md`. No official
   instructions or remote account modified.
 - F5: 27 originals inventoried, 96,809 source bytes converted exactly in a
-  private local workspace; all links resolved. Two nonnumeric/missing yields.
-  English translations pending for all 27, so none are publishable.
+  private local workspace; all links resolved. Two nonnumeric/missing yields
+  retain their exact source wording and disable automatic ingredient scaling.
+  Three English recipes have been translated and reviewed privately, including
+  both yield anomalies; 24 remain pending. A numeric inventory cross-check
+  blocks a translation when amounts, times or nutrition figures differ.
+- Full local Supabase Auth/Storage/REST and isolated restore rehearsal are
+  exercised by a dedicated CI job. Consult the current run before treating
+  that gate as passed; test identities and files are disposable.
 - See `docs/TECHNICAL_HANDOFF.md` for design, tests, limitations and gates.
   F1 graphical design proceeds on a separate branch; no merge, remote SQL or
   publication has occurred.

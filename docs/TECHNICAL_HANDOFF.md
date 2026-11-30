@@ -12,7 +12,8 @@ identifiers, translations or keys. The design F1 branch can proceed independentl
 - `recipe_texts`: separate IT and EN title, description, ordered Markdown sections,
   full EN text and translation review state. The original file is stored byte for byte
   in the private schema; raw nutrition and timing tables are retained in metadata
-  and in the original sections. Ranges such as `2-3` servings stay as text.
+  and in the original sections. Ranges such as `2-3` servings stay as text and
+  disable ingredient scaling until a real base yield is documented.
 - `recipe_ingredients`: ordered groups and original ingredient lines in both
   languages; optional exact numeric quantity and unit for scaling. Approximate,
   `q.b.` and ambiguous expressions remain unscaled and legible.
@@ -87,10 +88,16 @@ GitHub Action artifact or attach it to a public issue/PR.
    must be rolled back, restore the tested full snapshot in a controlled
    maintenance window; avoid destructive ad hoc down migrations.
 
-The GitHub Actions service uses disposable PostgreSQL 17 with stubs of Supabase
-Auth/Storage. It tests SQL creation, RLS, idempotence and author/publisher flows.
-This is **not** a full Supabase local stack or a restore rehearsal. Database and
-Storage backup scripts have not been run against the remote project.
+The first GitHub Actions job uses disposable PostgreSQL 17 with Auth/Storage
+stubs. A separate `supabase-local` job starts the complete local stack and
+exercises real Auth test identities, the author CLI, publisher separation,
+Storage photo access and a local database plus object backup/restore. The
+local rehearsal recreates Supabase managed schemas and candidate RLS through
+the migration, then restores Auth and recipe table data and object bytes;
+it checks resulting policy behavior. This does not establish that the managed
+schema DDL/ACL archive can be restored over an arbitrary existing live system.
+Consult the CI run for the actual outcome. No backup script was run against
+the remote project.
 
 ## Current inventory and anomalies
 
@@ -99,8 +106,11 @@ Primi 4, Secondi 9, Contorni 1, Pane/Schiacciata 5, Marinature 2, Dessert 3.
 Antipasti is empty. Total source bytes: 96,809. The 27 converted sources
 reconcile exactly to the files read from Drive; all Obsidian links resolve to
 another inventoried title. Two files have nonnumeric or missing yield; the
-original wording remains available. **27 English translations are pending**,
-so zero records qualify for publication. No photos were present in the listed
+original wording remains available and their ingredient scaling is disabled.
+Three full English translations (Spicy BBQ Marinade, Rustic Herb & Honey
+Marinade, Slow-Cooked Pork Ribs) were reviewed against the source and passed a
+numeric inventory check. **24 English translations remain pending**, so the
+full migration is not ready. No photos were present in the listed
 Markdown; independent image discovery and rights/provenance review remain.
 
 ## Approval gates

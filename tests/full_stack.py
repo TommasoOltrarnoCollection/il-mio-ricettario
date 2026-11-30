@@ -33,11 +33,15 @@ def http(path, *, key=ANON, token=None, method="GET", body=None, content_type="a
             body = json.dumps(body).encode()
     req = urllib.request.Request(ROOT + path, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=40) as res:
+        with urllib.request.urlopen(req, timeout=15) as res:
             raw = res.read()
             return res.status, json.loads(raw) if raw and "json" in res.headers.get("content-type", "") else raw
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
+    except TimeoutError:
+        print("Local API timeout at", path, flush=True)
+        print(sql("select pid||':'||state||':'||wait_event_type||':'||left(query,100) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid()"), flush=True)
+        raise
 
 
 def sql(query):
@@ -81,16 +85,25 @@ def save(document, token, publish=False, revision=None):
 
 
 def create():
+    print("Creating disposable Auth identities", flush=True)
     author = create_user(EMAIL)
     publisher = create_user(PUBLISHER_EMAIL)
     sql(f"insert into private.recipe_authors(user_id,can_publish) values ('{author}',false),('{publisher}',true)")
     author_token, publisher_token = login(EMAIL), login(PUBLISHER_EMAIL)
     document = recipe()
-    status, response = save(document, author_token)
-    require(status == 200, f"author draft failed: {status} {response!r}")
-    saved = response[0]
-    require(saved["saved_status"] == "draft" and saved["saved_revision"] == 1, "draft readback mismatch")
-    rid = saved["saved_id"]
+    payload_file = os.path.join(os.path.dirname(os.environ["LOCAL_TEST_STATE"]), "recipe.json")
+    with open(payload_file, "w", encoding="utf-8") as out:
+        json.dump(document, out)
+    child_env = {**os.environ, "RECIPE_SUPABASE_URL": ROOT,
+                 "RECIPE_SUPABASE_PUBLISHABLE_KEY": ANON,
+                 "RECIPE_AUTHOR_ACCESS_TOKEN": author_token}
+    result = subprocess.check_output(["node", "tools/author_submit.mjs", payload_file, "draft"],
+                                     env=child_env, text=True)
+    saved = json.loads(result)
+    require(saved["status"] == "draft" and saved["revision"] == 1 and saved["verified"],
+            "author CLI readback mismatch")
+    rid = saved["id"]
+    print("Author CLI draft verified", flush=True)
     require(http("/rest/v1/recipes?select=id", key=ANON)[1] == [], "anonymous draft disclosure")
     status, response = save(document, author_token, publish=True)
     require(status >= 400, "author could publish")
@@ -100,10 +113,12 @@ def create():
     status, response = http("/storage/v1/object/recipe-photos/" + path,
                             token=author_token, method="POST", body=PNG, content_type="image/png")
     require(status in (200, 201), f"photo upload failed: {status} {response!r}")
+    print("Author photo uploaded", flush=True)
     status, _ = http("/storage/v1/object/authenticated/recipe-photos/" + path, key=ANON)
     require(status >= 400, "anonymous draft photo disclosure")
     document["id"] = rid
     document["photos"] = [{"object_path": path, "provenance": "real", "alt_it": "Prova", "alt_en": "Test"}]
+    print("Publishing with separate test identity", flush=True)
     status, response = save(document, publisher_token, publish=True, revision=1)
     require(status == 200 and response[0]["saved_revision"] == 2, f"publisher failed: {status} {response!r}")
     status, recipes = http("/rest/v1/recipes?select=id,revision,status")
