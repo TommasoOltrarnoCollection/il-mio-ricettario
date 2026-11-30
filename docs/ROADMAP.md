@@ -48,3 +48,17 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
 - See `docs/TECHNICAL_HANDOFF.md` for design, tests, limitations and gates.
   F1 graphical design proceeds on a separate branch; no merge, remote SQL or
   publication has occurred.
+
+## Pre-release consolidation — 30 November 2026
+
+- Source review of RLS, RPC, Storage and credential boundaries recorded in
+  `docs/SECURITY_REVIEW.md`; hosted grants and an independent final review
+  remain release gates. Auth sessions/MFA and exact Storage owner/UUID/time
+  continuity are explicitly outside the local recovery proof.
+- Encrypted database + object bundle and verified opening added; CI now runs
+  its destructive local recovery from that encrypted artifact. This is not a
+  backup of the hosted Free project.
+- `docs/RELEASE_RUNBOOK.md` specifies remote migration preflight/rollback,
+  private two-pass 27-recipe import, Free-plan checks and publication gates.
+  `docs/FRONTEND_CONTRACT.md` defines the Brace integration boundary.
+- No SQL remotely applied, real author role granted, merge or publication.

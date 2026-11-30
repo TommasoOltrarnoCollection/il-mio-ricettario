@@ -41,3 +41,30 @@ version history, RLS and image bytes were checked again. This is not a grant
 to Antonino and is not authorization to publish any real recipe. Active Auth
 sessions, MFA and exact Storage owner/UUID/timestamp restoration remain outside
 this local rehearsal.
+
+## Proposed operating procedure for transfer
+
+1. Authenticate with the dedicated account; keep the short-lived access token
+   only in a private runtime. Never request a service-role key or access to
+   SQL, repository configuration, hosting, backups or role tables.
+2. Before each creation, inspect slugs, titles and source keys with the
+   assigned editorial visibility. Confirm category, full Italian original,
+   numeric/approximate quantities, yield and all links. If a match is uncertain,
+   stop and report it rather than creating a second recipe.
+3. Translate and review every section, including nutrition, temperatures,
+   ingredient groups and notes. Save a draft, inspect its returned ID/revision
+   and read it back; record the request UUID and result in a private journal.
+   A timeout or HTTP 409 is not proof of failure: read back before retrying.
+4. For an update, include the existing ID and current revision; never erase
+   imported source fields. Upload a new licensed image under the account UID,
+   record provenance and both alt texts, verify its bytes, then attach it with
+   a versioned save. Do not overwrite or delete old objects through Storage.
+5. Publication requires a separate instruction from Tommaso and a publisher
+   role set by the project owner. Recheck IT/EN display, links, scaling and
+   photo access after publication. Report the exact public ID and revision.
+6. Send a concise anomaly report for missing portions, ambiguous measures,
+   duplicate titles, unresolved links, incomplete translation or inaccessible
+   photos. Do not invent missing information or modify the original archive.
+
+These are proposed instructions for Tommaso to transfer. They do not update
+Antonino's existing official instructions or assign any account privileges.
