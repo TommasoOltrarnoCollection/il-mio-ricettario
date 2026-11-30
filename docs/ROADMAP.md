@@ -20,3 +20,18 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
 - CI must not deploy. Deployment requires separate explicit approval.
 - Never commit secrets, private recipe sources or personal archive metadata to this public repository.
 - No paid upgrade or live configuration change without approval.
+
+## Parallel technical candidate — 30 November 2026
+
+- F2: candidate migration, RLS, private source/version tables, photo bucket,
+  author RPC and backup/restore scripts prepared. Local PostgreSQL CI tests
+  configured; full local Supabase restore remains an approval prerequisite.
+- F4: least-privilege author workflow and verified-save CLI prepared; proposed
+  Antonino instructions in `docs/ANTONINO_HANDOFF_DRAFT.md`. No official
+  instructions or remote account modified.
+- F5: 27 originals inventoried, 96,809 source bytes converted exactly in a
+  private local workspace; all links resolved. Two nonnumeric/missing yields.
+  English translations pending for all 27, so none are publishable.
+- See `docs/TECHNICAL_HANDOFF.md` for design, tests, limitations and gates.
+  F1 graphical design proceeds on a separate branch; no merge, remote SQL or
+  publication has occurred.

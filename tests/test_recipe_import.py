@@ -1,0 +1,85 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.recipe_import import build, parse_recipe, sections
+
+
+FIXTURE = """Short introduction.
+## INFORMAZIONI
+|Tempo preparazione|20'|
+|---|---|
+|Porzioni|4|
+|Difficoltà|2/5|
+## VALORI NUTRIZIONALI
+|Valori|x 100 g|x porzione|
+|---|---|---|
+|Kcal|100|300|
+## INGREDIENTI
+#### Per la salsa
+Pomodori – 150 g
+Sale – q.b.
+## PREPARAZIONE
+###### 1. Tagliare
+Tagliare i pomodori.
+## CONSIGLI
+Servire con [[Pane]].
+"""
+
+
+class ImportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.source = Path(self.tmp.name) / "recipe.md"
+        self.source.write_text(FIXTURE, encoding="utf-8")
+        self.entry = {"path": str(self.source), "title": "Pomodori",
+                      "category": "Contorni", "source_key": "opaque-source-id"}
+
+    def test_lossless_source_and_scaling(self):
+        item = parse_recipe(self.entry)
+        self.assertEqual(item["original_markdown"], FIXTURE)
+        self.assertEqual(item["source_sha256"], hashlib.sha256(FIXTURE.encode()).hexdigest())
+        self.assertEqual(item["base_yield"], "4")
+        self.assertEqual(item["difficulty"], 2)
+        self.assertEqual(item["metadata"]["nutrition_raw"].count("Kcal"), 1)
+        self.assertEqual(item["ingredients"][0]["quantity"], "150")
+        self.assertTrue(item["ingredients"][0]["scalable"])
+        self.assertFalse(item["ingredients"][1]["scalable"])
+        self.assertEqual(item["links"][0]["target_title_it"], "Pane")
+        self.assertEqual(item["it"]["sections"][0]["heading"], "INFORMAZIONI")
+        self.assertEqual(item["it"]["description"], "Short introduction.")
+        self.assertEqual(item["_can_publish"], False)
+
+    def test_duplicate_and_link_reconciliation(self):
+        sibling = {"path": str(self.source), "title": "Pane",
+                   "category": "Pane e Schiacciata", "source_key": "second-id"}
+        recipes, report = build([self.entry, sibling, self.entry])
+        self.assertEqual(report["converted"], 2)
+        self.assertEqual(recipes[0]["links"][0]["target_source_key"], "second-id")
+        self.assertIn("duplicate_source", [a["kind"] for a in report["anomalies"]])
+        self.assertNotIn("unresolved_link", [a["kind"] for a in report["anomalies"]])
+
+    def test_translation_requires_complete_review(self):
+        translation = {"opaque-source-id": {
+            "title": "Tomatoes", "markdown": "## METHOD\nSlice tomatoes.",
+            "reviewed": True,
+            "ingredients": [{"text": "Tomatoes — 150 g", "group": "For the sauce"},
+                            {"text": "Salt — to taste", "group": "For the sauce"}]}}
+        item = parse_recipe(self.entry, translation)
+        self.assertTrue(item["_can_publish"])
+        self.assertEqual(item["en"]["translation_state"], "reviewed")
+        translation["opaque-source-id"]["ingredients"].pop()
+        with self.assertRaisesRegex(ValueError, "ingredient translation count"):
+            parse_recipe(self.entry, translation)
+
+    def test_exact_reconstruction_for_odd_headings(self):
+        preamble, parts = sections("Before\n## **INGREDIENTI**\nA\n###### 1. X\nB")
+        self.assertEqual(preamble + "".join(p["raw"] for p in parts),
+                         "Before\n## **INGREDIENTI**\nA\n###### 1. X\nB")
+
+
+if __name__ == "__main__":
+    unittest.main()

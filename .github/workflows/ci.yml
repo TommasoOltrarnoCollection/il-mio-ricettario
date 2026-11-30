@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'steve/f0-fondazioni']
+    branches: [main, 'steve/f0-fondazioni', 'steve/f2-f4-f5-tecnico-20261130']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,3 +24,30 @@ jobs:
             grep -q "| $phase |" docs/ROADMAP.md
           done
           echo "Foundation checks passed; application tests are not yet implemented."
+  technical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test importer and author CLI syntax
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q tools tests
+          node --check tools/author_submit.mjs
+      - name: Test schema and RLS in disposable PostgreSQL
+        env:
+          PGPASSWORD: local-ci-only
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/202611300001_recipe_core.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_security.sql
