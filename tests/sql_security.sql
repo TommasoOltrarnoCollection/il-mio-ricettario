@@ -69,3 +69,41 @@ begin
    raise exception 'published recipe not visible'; end if;
 end $$;
 reset role;
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+set role authenticated;
+insert into storage.objects(bucket_id,name)
+values ('recipe-photos','11111111-1111-4111-8111-111111111111/photo.webp');
+reset role;
+set request.jwt.claim.sub='';
+set role anon;
+do $$
+begin
+ if exists(select 1 from storage.objects where name like '%photo.webp') then
+   raise exception 'unattached image leaked to anonymous'; end if;
+end $$;
+reset role;
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+set role authenticated;
+select saved_id as photo_recipe_id from public.save_recipe(
+  jsonb_build_object(
+    'id', :'published_id', 'slug', 'sample-recipe', 'category', 'primi',
+    'base_yield',2,'yield_unit','porzioni',
+    'it',jsonb_build_object('title','Ricetta campione','sections',jsonb_build_array()),
+    'en',jsonb_build_object('title','Sample recipe','markdown','## Method Cook the sample ingredients gently.',
+       'translation_state','reviewed','sections',jsonb_build_array()),
+    'ingredients',jsonb_build_array(jsonb_build_object(
+       'ordinal',0,'text_it','Sale – 2 g','text_en','Salt — 2 g','quantity',2,'unit','g','scalable',true)),
+    'links',jsonb_build_array(),
+    'photos',jsonb_build_array(jsonb_build_object(
+       'object_path','11111111-1111-4111-8111-111111111111/photo.webp',
+       'provenance','real','alt_it','Foto campione','alt_en','Sample photo'))),
+  2,true,'66666666-6666-4666-8666-666666666666') \gset
+reset role;
+set request.jwt.claim.sub='';
+set role anon;
+do $$
+begin
+ if (select count(*) from storage.objects where name like '%photo.webp') <> 1 then
+   raise exception 'published image not visible to anonymous'; end if;
+end $$;
+reset role;
