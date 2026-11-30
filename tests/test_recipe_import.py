@@ -76,6 +76,7 @@ class ImportTests(unittest.TestCase):
         item = parse_recipe(self.entry, translation)
         self.assertTrue(item["_can_publish"])
         self.assertEqual(item["en"]["translation_state"], "reviewed")
+        self.assertEqual(item["en"]["description"], "Short introduction.")
         translation["opaque-source-id"]["markdown"] = translation["opaque-source-id"]["markdown"].replace("150", "250")
         self.assertFalse(parse_recipe(self.entry, translation)["_can_publish"])
         translation["opaque-source-id"]["markdown"] = english

@@ -29,8 +29,9 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
   newly created disposable instance and a policy restored from the archive.
 - F4: least-privilege author workflow and verified-save CLI prepared; proposed
   Antonino instructions in `docs/ANTONINO_HANDOFF_DRAFT.md`. A local test author
-  saved a draft through the CLI; a separate test publisher published it with a
-  photo. No official instructions or remote account modified.
+  saved a draft through the CLI; a second test author could not read or modify
+  that draft; a separate test publisher published it with a photo. No official
+  instructions or remote account modified.
 - F5: 27 originals inventoried, 96,809 source bytes converted exactly in a
   private local workspace; all links resolved. Two nonnumeric/missing yields
   retain their exact source wording and disable automatic ingredient scaling.
@@ -38,9 +39,11 @@ Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable,
   report checks 96,809 original bytes, 308 ingredient rows, 12 resolved links,
   numerical values, heading structure, ingredient groups and link targets.
   Both yield anomalies retain the original text and cannot scale ingredients.
-- The full local Supabase test (CI run 46479517905) passed Auth login, minimum
+- The full local Supabase test (CI run 46481298327) passed Auth login, minimum
   privileges, Storage access, database and photo backup, restore, RLS policy
-  recovery from the archive and policy fingerprint comparison. No live project
+  recovery from the archive and policy/grant/RLS fingerprint comparison. It
+  restored Auth users and identities and photo bytes and paths; active sessions,
+  MFA and exact Storage owner/UUID/timestamps were not checked. No live project
   backup or remote migration has been performed.
 - See `docs/TECHNICAL_HANDOFF.md` for design, tests, limitations and gates.
   F1 graphical design proceeds on a separate branch; no merge, remote SQL or

@@ -190,6 +190,8 @@ begin
       raise exception 'revision conflict' using errcode='PT409'; end if;
     if v_old.status = 'published' and not private.is_author(true) then
       raise exception 'publisher required to edit published recipe' using errcode='42501'; end if;
+    if v_old.status = 'published' and not p_publish then
+      raise exception 'published recipe cannot be saved as a draft'; end if;
     v_revision := v_old.revision + 1;
   else
     if p_expected_revision is not null then raise exception 'new recipe must not have revision'; end if;
@@ -266,8 +268,9 @@ begin
       coalesce(v_photo->>'alt_it',''),coalesce(v_photo->>'alt_en',''),
       coalesce((v_photo->>'ordinal')::integer,0));
   end loop;
-  if p_publish and exists(select 1 from public.recipe_photos where recipe_id=v_id and alt_en='')
-    then raise exception 'English photo alt text required'; end if;
+  if p_publish and exists(select 1 from public.recipe_photos where recipe_id=v_id and
+       (btrim(alt_it)='' or btrim(alt_en)=''))
+    then raise exception 'bilingual photo alt text required'; end if;
   if v_source is not null then
     if nullif(p_document->>'original_markdown','') is null then
       raise exception 'original markdown required'; end if;

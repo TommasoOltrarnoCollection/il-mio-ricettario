@@ -141,6 +141,8 @@ def create():
     require(status == 200 and blob == PNG, f"public photo readback failed: {status}")
     status, response = save(document, publisher_token, publish=True, revision=1)
     require(status == 409, f"stale update should return HTTP 409, got {status}")
+    status, _ = save(document, publisher_token, publish=False, revision=2)
+    require(status >= 400, "published recipe was silently unpublished")
     imported = recipe()
     imported["slug"] = "local-imported-source"
     imported["it"]["title"] = "Fonte locale"

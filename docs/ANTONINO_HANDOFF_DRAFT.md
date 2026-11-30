@@ -32,9 +32,12 @@ Technical CLI: `node tools/author_submit.mjs /private/recipe.json draft` (or
 `RECIPE_AUTHOR_ACCESS_TOKEN`. Never copy these into chat, logs or git.
 
 Local rehearsal on 30 November 2026: an Auth test author saved a draft through
-this CLI and verified its readback. A separate test publisher published the
+this CLI and verified its readback. A second author identity could neither
+read nor change the first author's draft. A separate test publisher published the
 recipe with a private Storage photo; anonymous access was denied before and
 allowed after publication. A stale revision returned HTTP 409. After backup,
 destruction and restoration of the isolated stack, Auth login, author role,
 version history, RLS and image bytes were checked again. This is not a grant
-to Antonino and is not authorization to publish any real recipe.
+to Antonino and is not authorization to publish any real recipe. Active Auth
+sessions, MFA and exact Storage owner/UUID/timestamp restoration remain outside
+this local rehearsal.

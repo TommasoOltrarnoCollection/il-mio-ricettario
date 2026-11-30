@@ -24,11 +24,15 @@ identifiers, translations or keys. The design F1 branch can proceed independentl
   durable per-author request keys, enabling safe retry.
 
 RLS grants only SELECT on the five public tables. Anonymous clients see published
-recipes and their children. Enabled authors see drafts; public tables have no
+recipes and their children. Enabled authors see only their own drafts; a
+publisher can inspect all drafts for editorial review. Public tables have no
 direct INSERT/UPDATE/DELETE grants. The `save_recipe` security-definer RPC
 validates permissions, revision, duplicate slug/source, English review, ingredient
-coverage and photo existence in one transaction. A publisher assignment is made
-by the database administrator to an already authenticated user; the author cannot
+coverage and photo existence in one transaction. IT/EN titles are unique per
+locale (case-insensitive after trimming); an imported original and its SHA-256
+cannot be replaced. Scaling requires a numeric base yield. A publisher
+assignment is made
+  by the database administrator to an already authenticated user; the author cannot
 grant privileges, change source, install SQL or edit application code.
 Publishing requires a reviewed English translation. A caller must provide an
 idempotency UUID; a repeated request returns the original result, while a
@@ -75,7 +79,11 @@ GitHub Action artifact or attach it to a public issue/PR.
    `tools/db_backup.sh` outside the checkout with a securely provided database
    URL. It includes public, private, Auth and Storage metadata schemas; `pg_dump`
    alone does **not** include image bytes. Use `tools/storage_archive.py backup`
-   in another private directory and `verify` to check all object hashes.
+   in another private directory and `verify` to check all object hashes. These
+   scripts write plaintext into private directories; encrypt the complete
+   bundle before retaining or moving it off the isolated host, and remove the
+   plaintext only after verifying the encrypted copy. The CI fixture is erased
+   when the disposable runner ends.
 2. Restore the database archive into a disposable **local Supabase** PostgreSQL
    stack of the same major version with `pg_restore --no-owner`, then inspect
    restored grants and policies. Managed roles must exist in the local stack.
@@ -90,18 +98,24 @@ GitHub Action artifact or attach it to a public issue/PR.
 
 The first GitHub Actions job uses disposable PostgreSQL 17 with Auth/Storage
 stubs. A separate `supabase-local` job starts a complete local PostgreSQL 17
-stack. In CI run `46479517905`, both test identities logged into Auth, the
-author CLI created and read back a draft, only the test publisher could publish,
+stack. In CI run `46481298327`, three test identities logged into Auth, the
+author CLI created and read back a draft, another author could not read or edit
+it, and only the test publisher could publish,
 the private photo became anonymously readable only after publication, and a
 stale revision returned HTTP 409. An actual custom database archive including
 Auth and Storage metadata was SHA-256 checked; one object was archived and
 verified by hash. The stack was destroyed and recreated, Auth users and
 identities, recipe data and the object bytes were restored, a policy was
-recreated from the dump, and all candidate RLS policy definitions matched the
-pre-backup fingerprint. Auth login, assigned roles, versions, public reads,
+recreated from the dump, and candidate RLS policies, RLS flags and client grants
+matched the pre-backup fingerprint. Auth login, assigned roles, versions, public reads,
 photo bytes and direct-write denial passed after recovery. Managed schemas
 were rebuilt by local Supabase and the migration; this is not a rehearsal of
-overwriting the live managed schema DDL. No script contacted the remote project.
+overwriting the live managed schema DDL. The rehearsal restores Auth users and
+identities, but does not exercise active sessions or MFA state. Storage files
+are reuploaded with the same paths and byte hashes; generated object UUIDs,
+owner fields and timestamps are not asserted equal to the pre-backup metadata.
+The database archive still contains the full Auth and Storage metadata schemas.
+No script contacted the remote project.
 
 ## Current inventory and anomalies
 

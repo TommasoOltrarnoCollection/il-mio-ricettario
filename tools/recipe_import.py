@@ -151,10 +151,12 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
                     if translated.get("markdown") else False)
     structure_match = False
     link_match = False
+    english_preamble = ""
     if translated.get("markdown"):
-        english_parts = sections(translated["markdown"])[1]
+        english_preamble, english_parts = sections(translated["markdown"])
         english_lines = parse_ingredients(section_named(english_parts, "INGREDIENTS"))
-        structure_match = (len(parts) == len(english_parts)
+        structure_match = (bool(preamble.strip()) == bool(english_preamble.strip())
+                           and len(parts) == len(english_parts)
                            and [p["level"] for p in parts] == [p["level"] for p in english_parts]
                            and len(english_lines) == len(ingredients)
                            and all(a["text_en"] == b["text_it"] and
@@ -183,7 +185,7 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
         },
         "en": ({
             "title": translated["title"],
-            "description": translated.get("description", ""),
+            "description": translated.get("description") or english_preamble.strip(),
             "markdown": translated["markdown"],
             "translation_state": "reviewed" if en_complete else "pending",
             "sections": sections(translated["markdown"])[1],
