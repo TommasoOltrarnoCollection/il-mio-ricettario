@@ -33,6 +33,20 @@ begin
    raise exception 'draft leaked to anonymous'; end if;
 end $$;
 reset role;
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+set role authenticated;
+do $$
+begin
+ perform * from public.save_recipe(
+  jsonb_build_object('id', (select id from public.recipes where slug='sample-recipe'),
+   'slug', 'sample-recipe', 'category', 'primi',
+   'it',jsonb_build_object('title','Ricetta campione'),
+   'ingredients',jsonb_build_array(jsonb_build_object('ordinal',0,'text_it','Sale'))),
+  0,false,'77777777-7777-4777-8777-777777777777');
+ raise exception 'stale revision was accepted';
+exception when sqlstate 'PT409' then null;
+end $$;
+reset role;
 set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
 set role authenticated;
 do $$

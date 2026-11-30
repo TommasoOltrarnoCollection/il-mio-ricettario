@@ -14,8 +14,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-import concurrent.futures
-import time
 
 ROOT = os.environ["API_URL"].rstrip("/")
 ANON = os.environ["ANON_KEY"]
@@ -123,19 +121,14 @@ def create():
     print("Publishing with separate test identity", flush=True)
     status, public_before = http("/rest/v1/recipes?select=id", token=publisher_token)
     require(status == 200 and len(public_before) == 1, "publisher REST preflight failed")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        result = pool.submit(save, document, publisher_token, True, 1)
-        time.sleep(2)
-        if not result.done():
-            print("In-flight DB activity:", sql("select pid||':'||state||':'||coalesce(wait_event_type,'')||':'||left(query,200) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid()"), flush=True)
-        status, response = result.result()
+    status, response = save(document, publisher_token, publish=True, revision=1)
     require(status == 200 and response[0]["saved_revision"] == 2, f"publisher failed: {status} {response!r}")
     status, recipes = http("/rest/v1/recipes?select=id,revision,status")
     require(status == 200 and len(recipes) == 1 and recipes[0]["status"] == "published", "public readback failed")
     status, blob = http("/storage/v1/object/authenticated/recipe-photos/" + path, key=ANON)
     require(status == 200 and blob == PNG, f"public photo readback failed: {status}")
     status, response = save(document, publisher_token, publish=True, revision=1)
-    require(status >= 400, "stale update was accepted")
+    require(status == 409, f"stale update should return HTTP 409, got {status}")
     require(sql("select count(*) from private.recipe_versions") == "2", "revision log mismatch")
     with open(os.environ["LOCAL_TEST_STATE"], "w", encoding="utf-8") as out:
         json.dump({"recipe_id": rid, "author_id": author, "publisher_id": publisher,

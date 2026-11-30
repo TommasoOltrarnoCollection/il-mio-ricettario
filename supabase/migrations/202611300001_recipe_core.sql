@@ -181,7 +181,9 @@ begin
     select * into v_old from public.recipes where id = v_id for update;
     if not found then raise exception 'recipe not found'; end if;
     if p_expected_revision is distinct from v_old.revision then
-      raise exception 'revision conflict' using errcode='40001'; end if;
+      -- A stale client edit is an HTTP conflict, not a serialization failure.
+      -- SQLSTATE 40001 would make PostgREST retry the request indefinitely.
+      raise exception 'revision conflict' using errcode='PT409'; end if;
     if v_old.status = 'published' and not private.is_author(true) then
       raise exception 'publisher required to edit published recipe' using errcode='42501'; end if;
     v_revision := v_old.revision + 1;
