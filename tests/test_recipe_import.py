@@ -64,13 +64,16 @@ class ImportTests(unittest.TestCase):
 
     def test_translation_requires_complete_review(self):
         translation = {"opaque-source-id": {
-            "title": "Tomatoes", "markdown": "## METHOD\nSlice tomatoes.",
+            "title": "Tomatoes", "markdown": FIXTURE.replace("Tagliare", "Slice"),
             "reviewed": True,
             "ingredients": [{"text": "Tomatoes — 150 g", "group": "For the sauce"},
                             {"text": "Salt — to taste", "group": "For the sauce"}]}}
         item = parse_recipe(self.entry, translation)
         self.assertTrue(item["_can_publish"])
         self.assertEqual(item["en"]["translation_state"], "reviewed")
+        translation["opaque-source-id"]["markdown"] = translation["opaque-source-id"]["markdown"].replace("150", "250")
+        self.assertFalse(parse_recipe(self.entry, translation)["_can_publish"])
+        translation["opaque-source-id"]["markdown"] = FIXTURE.replace("Tagliare", "Slice")
         translation["opaque-source-id"]["ingredients"].pop()
         with self.assertRaisesRegex(ValueError, "ingredient translation count"):
             parse_recipe(self.entry, translation)

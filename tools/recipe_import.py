@@ -28,6 +28,7 @@ CATEGORIES = {
 HEADING = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 LINK = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
 QUANTITY = re.compile(r"^(\d+(?:[,.]\d+)?)\s+([\w°%]+)(?:\s|$)", re.U)
+NUMBER = re.compile(r"\d+(?:[,.]\d+)?")
 PARTS = re.compile(r"\s+[–—-]\s+")
 BAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:\|[-: ]+\|)+\s*$")
 
@@ -106,6 +107,11 @@ def parse_ingredients(markdown: str) -> list[dict]:
     return items
 
 
+def number_inventory(markdown: str) -> Counter:
+    """Fidelity check for amounts, times, temperatures and nutrition figures."""
+    return Counter(token.replace(",", ".") for token in NUMBER.findall(markdown))
+
+
 def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     source = Path(entry["path"])
     raw_bytes = source.read_bytes()
@@ -137,6 +143,10 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
         and translated.get("markdown") and english_ingredients
         and all(item["text_en"] for item in ingredients)
     )
+    number_match = (number_inventory(raw) == number_inventory(translated["markdown"])
+                    if translated.get("markdown") else False)
+    if not number_match:
+        en_complete = False
     return {
         "slug": slugify(entry["title"]),
         "category": CATEGORIES[entry["category"]],
@@ -166,6 +176,7 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
         "links": [{"ordinal": i, "target_title_it": title.strip()}
                   for i, title in enumerate(LINK.findall(raw))],
         "photos": translated.get("photos", []),
+        "_translation_numbers_match": number_match,
         "_can_publish": en_complete,
     }
 
@@ -193,6 +204,8 @@ def build(manifest: list[dict], translations: dict | None = None) -> tuple[list[
             issues.append({"kind": "no_ingredients", "source_key": entry["source_key"]})
         if not recipe["_can_publish"]:
             issues.append({"kind": "english_translation_pending", "source_key": entry["source_key"]})
+        if recipe["en"] and not recipe["_translation_numbers_match"]:
+            issues.append({"kind": "translation_number_mismatch", "source_key": entry["source_key"]})
         if not recipe["base_yield"]:
             issues.append({"kind": "non_numeric_yield", "source_key": entry["source_key"]})
     by_title = {slugify(r["it"]["title"]): r for r in recipes}

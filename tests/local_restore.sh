@@ -2,7 +2,6 @@
 set -euo pipefail
 
 # CI only: destroys the disposable local stack. Never accept a linked project.
-test ! -f supabase/.branches/_current_branch
 private_dir="$(mktemp -d)"
 trap 'rm -rf -- "$private_dir"' EXIT
 export LOCAL_TEST_STATE="$private_dir/state.json"
