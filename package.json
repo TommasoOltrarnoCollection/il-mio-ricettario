@@ -12,6 +12,7 @@
     "lint": "eslint src scripts e2e *.ts",
     "test": "vitest run",
     "build": "npm run typecheck && vite build && node scripts/build-worker.mjs",
+    "build:pages": "npm run typecheck && vite build --mode pages && node scripts/build-worker.mjs --pages",
     "preview": "vite preview --host 127.0.0.1",
     "test:e2e": "playwright test",
     "test:published": "node scripts/qa/published-offline.mjs"

@@ -146,6 +146,22 @@ describe('Brace catalog', () => {
     expect(fixed.scalable).toBe(false)
     expect(formatIngredientQuantity(fixed, null, null, 'en')).toBe('350 g')
   })
+  it('retains the declared count of author-entered ingredients without a unit', () => {
+    const source = published()
+    const eggs = {...source.recipe_ingredients[1], text_it:'Uova', text_en:'Eggs', quantity:2, unit:null, scalable:false}
+    const item = mapPublishedRow({...source, recipe_ingredients:[eggs]})!.ingredients[0].items[0]
+    expect(formatIngredientQuantity(item, 4, 6, 'en')).toBe('2')
+    expect(item.name).toEqual({it:'Uova', en:'Eggs'})
+  })
+  it('keeps a conflicting nutrient unit in its source table without relabelling it', () => {
+    const source = published()
+    const badNutrition = '## VALORI NUTRIZIONALI\n|Nutriente|100 g|Per porzione|\n|---|---|---|\n|Energia (kcal)|100 g|200|'
+    source.recipe_texts[0].sections!.at(-1)!.raw = badNutrition
+    const nutrition = mapPublishedRow(source)!.nutrition
+    expect(nutrition?.raw?.it).toBe(badNutrition)
+    expect(nutrition?.per100g).toBeUndefined()
+    expect(nutrition?.perServing?.kcal).toBe(200)
+  })
   it('does not silently substitute demo recipes or reuse an explicitly denied catalog', async () => {
     const storage = memory()
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))

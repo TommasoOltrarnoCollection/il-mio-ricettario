@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Replay an already decrypted, verified recipe bundle into a fresh local stack
+# at the backed-up schema revision. Never creates roles or changes schema.
+set -euo pipefail
+umask 077
+if [[ $# != 1 || -z ${RECIPE_DATABASE_URL:-} || -z ${RECIPE_SUPABASE_URL:-} ||
+      -z ${RECIPE_SERVICE_ROLE_KEY:-} ]]; then
+  echo 'Usage: restore_local.sh /private/opened-bundle (set local RECIPE_* variables)' >&2
+  exit 2
+fi
+tools_dir="$(cd "$(dirname "$0")" && pwd)"
+bundle="$(python3 "$tools_dir/private_paths.py" "$1")"
+# Explicit URL components win over ambient libpq routing configuration.
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
+python3 - "$tools_dir" <<'PY'
+import os, sys
+from urllib.parse import urlsplit
+sys.path.insert(0,sys.argv[1])
+from storage_archive import storage_root
+storage_root("restore")
+url = urlsplit(os.environ["RECIPE_DATABASE_URL"])
+if (url.scheme not in ("postgres","postgresql") or url.hostname not in ("127.0.0.1","localhost","::1")
+        or url.query or url.fragment or not url.port or not url.path.strip("/")):
+    sys.exit("restore requires a loopback PostgreSQL URL with an explicit port and database")
+PY
+(cd "$bundle/db" && shasum -a 256 -c database.sha256)
+python3 "$tools_dir/storage_archive.py" verify "$bundle/objects"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+dump="$bundle/db/database.dump"
+pg_restore --list "$dump" > "$work/archive.toc"
+sql=(psql -X -qAt -v ON_ERROR_STOP=1 --dbname="$RECIPE_DATABASE_URL")
+major="$("${sql[@]}" -c "select current_setting('server_version_num')::integer / 10000")"
+python3 - "$work" "$bundle" "$major" <<'PY'
+import json, re, sys
+from pathlib import Path
+work, bundle = map(Path, sys.argv[1:3])
+toc = (work / "archive.toc").read_text()
+major = re.search(r"Dumped from database version:\s*(\d+)", toc)
+if not major or major[1] != sys.argv[3]:
+    sys.exit("use the PostgreSQL major version of the archive")
+order = ["auth.users", "auth.identities", "public.recipes", "private.recipe_authors",
+         "public.recipe_texts", "public.recipe_ingredients", "public.recipe_links",
+         "public.recipe_photos", "private.recipe_sources", "private.recipe_versions",
+         "private.recipe_requests"]
+rows = {}
+for line in toc.splitlines():
+    fields = line.split()
+    if len(fields) < 8 or fields[3:5] != ["TABLE","DATA"]:
+        continue
+    schema, table = fields[5:7]
+    name = f"{schema}.{table}"
+    if name in order:
+        rows[name] = line
+    elif schema in {"public","private"}:
+        sys.exit("archive contains application tables outside this recovery plan")
+present = [name for name in order if name in rows]
+if present not in (order, order[:2]):
+    sys.exit("expected complete recipe schema or pre-migration archive, and managed Auth identity tables")
+manifest = json.loads((bundle / "objects" / "manifest.json").read_text())
+bucket_exists = manifest.get("bucket_exists", bool(manifest["objects"]) or "public.recipes" in rows)
+(work / "data.toc").write_text("\n".join(rows[name] for name in present)+"\n")
+checks = " or ".join(f"exists(select from {name})" for name in [*present, "storage.objects"])
+expected = "true" if bucket_exists else "false"
+(work / "guard.sql").write_text(
+    "lock table " + ", ".join([*present, "storage.buckets", "storage.objects"]) +
+    " in share row exclusive mode;\n"
+    f"do $$ begin if {checks} then raise exception 'destination must be empty'; end if; "
+    f"if exists(select from storage.buckets where id='recipe-photos') <> {expected} or "
+    "exists(select from storage.buckets where id <> 'recipe-photos') "
+    "then raise exception 'destination bucket configuration differs'; end if; end $$;\n")
+PY
+
+# Use the same pg_restore to serialize both schemas. Object order can change
+# after a policy is reinstated, so compare normalized TOC definition blocks.
+pg_dump --dbname="$RECIPE_DATABASE_URL" --schema-only --format=custom \
+  --schema=public --schema=private --no-owner --file="$work/target.dump"
+for side in backup target; do
+  archive="$dump"
+  if [[ "$side" == target ]]; then archive="$work/target.dump"; fi
+  pg_restore --schema-only --no-owner --schema=public --schema=private \
+    --file="$work/$side.sql" "$archive"
+done
+python3 - "$work" <<'PY'
+import re, sys
+from pathlib import Path
+work = Path(sys.argv[1])
+def definitions(name):
+    sql = (work / name).read_text()
+    sql = re.sub(r"^\\(?:un)?restrict .*?$", "", sql, flags=re.M)
+    blocks = re.split(r"^--\n-- Name: .*?\n--\n", sql, flags=re.M)
+    return sorted(re.sub(r"^--.*?$", "", b, flags=re.M).strip() for b in blocks[1:])
+if definitions("backup.sql") != definitions("target.sql"):
+    sys.exit("local public/private schema differs from backup; prepare the matching revision")
+PY
+
+# Materialize the allowlisted statements privately before starting the transaction.
+pg_restore --data-only --no-owner --exit-on-error --use-list="$work/data.toc" \
+  --file="$work/data.sql" "$dump"
+if ! "${sql[@]}" --single-transaction --file="$work/guard.sql" --file="$work/data.sql" \
+      >"$work/replay.log" 2>&1; then
+  echo 'Local database replay failed. Check destination emptiness, bucket and schema compatibility.' >&2
+  exit 1
+fi
+echo 'Local database transaction committed. Verifying and restoring photo bytes.' >&2
+if ! python3 "$tools_dir/storage_archive.py" restore "$bundle/objects"; then
+  echo 'Keep this local stack. Resume only storage_archive.py restore on the same objects directory.' >&2
+  exit 1
+fi
+echo 'Local recipe and identity replay complete.' >&2

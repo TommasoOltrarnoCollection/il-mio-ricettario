@@ -34,3 +34,7 @@ BRACE_QA_BROWSER=webkit npm run test:published
 La suite avvia un’anteprima locale sotto `/ricettario/`. I progetti Playwright coprono desktop Chromium, iPhone WebKit e iPad WebKit, con verifiche axe in italiano e inglese. Per usare Chrome già installato, impostare `PLAYWRIGHT_CHROME_CHANNEL=chrome`. Il workflow `Brace frontend checks` esegue questi controlli su una PR e dispone di permessi di sola lettura. [Evidenza F3](docs/F3-VERIFICA.md)
 
 Per il collaudo con Auth, PostgREST e Storage effettivi servono Docker, Supabase CLI 3.4.0, Python 3 e il client `psql`. Dalla radice del progetto, `bash scripts/qa/local-stack.sh` prepara un’istanza temporanea sulle porte di loopback 58420–58422 e la rimuove al termine. Usa il modello e i dati sintetici della PR #2. Il browser riceve solo la chiave pubblicabile o la chiave anonima compatibile. Le prove con il doppio HTTP restano riproducibili tramite `npm run test:published` e consentono di verificare anche errori, catalogo vuoto e recupero.
+
+## Candidato F6 e rilascio
+
+Il [verbale F6](docs/F6-REVISIONE.md) associa i requisiti alle prove e distingue il controllo sugli originali dal controllo delle traduzioni. La build per il dominio si prepara con `npm run build:pages` e si verifica con `node scripts/qa/check-pages.mjs`. Richiede la configurazione pubblica del progetto dedicato. Il [runbook di rilascio e ripristino](docs/RELEASE_RUNBOOK.md) descrive la sequenza per Pages, database, import e ritorno alla versione precedente.

@@ -53,10 +53,12 @@ this local rehearsal.
    stop and report it rather than creating a second recipe.
 3. Translate and review every section, including nutrition, temperatures,
    ingredient groups and notes. Save a draft, inspect its returned ID/revision
-   and read it back; record the request UUID and result in a private journal.
+   and read it back; record the CLI receipt (`request_id`, recipe ID, revision and status) in a private journal. Keep the submitted document for an identical retry.
    A timeout or HTTP 409 is not proof of failure: read back before retrying.
 4. For an update, include the existing ID and current revision; never erase
-   imported source fields. Upload a new licensed image under the account UID,
+   imported source fields. Call `POST /rest/v1/rpc/photo_upload_folder` with `{}`, the public API key and
+   the dedicated user JWT. Upload a new licensed image under the returned
+   folder UUID with a fresh opaque file name,
    record provenance and both alt texts, verify its bytes, then attach it with
    a versioned save. Do not overwrite or delete old objects through Storage.
 5. Publication requires a separate instruction from Tommaso and a publisher

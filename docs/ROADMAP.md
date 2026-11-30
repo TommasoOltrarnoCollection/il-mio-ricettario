@@ -70,3 +70,7 @@ Il frontend riusa la base tecnica della PR #2 al commit `501371f1d24c1b21f251025
 Il collaudo usa ricette sintetiche, uno stack Supabase locale, Chromium desktop e WebKit con profili iPhone e iPad. Il percorso ospite copre la ricerca bilingue, la preparazione con dosi e spunte, i timer, i preferiti, la condivisione e la riapertura offline. La revisione grafica include il confronto con la copertina approvata. [Verifiche F3](F3-VERIFICA.md) · [Confronto visivo Brace](BRACE.md)
 
 Restano ai gate F6 e F7 il collaudo assistivo su dispositivi fisici, la revisione indipendente di rilascio, la verifica sul catalogo autorizzato e la decisione di pubblicazione.
+
+## F6 · Revisione indipendente del candidato cumulativo
+
+Riferimenti F0 `a5ef387`, F2/F4/F5 `501371f`, F3 `ae72f13`. Il [verbale F6](F6-REVISIONE.md) documenta il confronto con i requisiti approvati, le correzioni, i collaudi e le verifiche di competenza del proprietario. La PR di revisione associa il commit consegnato a entrambe le suite CI. Il gate F7 richiede l’approvazione sullo SHA verificato.

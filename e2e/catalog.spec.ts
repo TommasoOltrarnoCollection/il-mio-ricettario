@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 test('Brace opens on the featured dish and keeps the recipe accessible in both languages', async ({ page }) => {
+  await page.goto('./#kitchen/bread/2');
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
   await page.goto('./#home');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schiacciata al rosmarino');
-  await expect(page.getByRole('link', { name: 'Inizia a cucinare' })).toHaveAttribute('href', '#kitchen/bread');
+  await page.getByRole('link', { name: 'Inizia a cucinare' }).click();
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+  await page.goBack();
   await page.getByRole('button', { name: 'Switch to English' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Rosemary focaccia');
