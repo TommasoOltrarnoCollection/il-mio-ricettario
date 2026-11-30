@@ -191,6 +191,11 @@ begin
   end if;
   v_source := nullif(trim(p_document->>'source_key'),'');
   v_category := p_document->>'category';
+  if exists(select 1 from private.recipe_sources where recipe_id=v_id)
+     and (not private.is_author(true) or
+          v_source is distinct from
+            (select source_key from private.recipe_sources where recipe_id=v_id))
+    then raise exception 'imported source identity is immutable' using errcode='42501'; end if;
   if v_source is not null and exists (
       select 1 from private.recipe_sources where source_key = v_source and recipe_id <> v_id)
     then raise exception 'duplicate source key' using errcode='23505'; end if;
