@@ -69,6 +69,16 @@ web_modules/
 .env
 .env.*
 !.env.example
+__pycache__/
+*.pyc
+# Local recipe conversion outputs; keep private source material out of git.
+private_recipe_source/
+private_recipe_output/
+/converted.json
+/translations.json
+/manifest.json
+*.dump
+*.toc
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
