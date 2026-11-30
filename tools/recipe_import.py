@@ -10,10 +10,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import tempfile
 import re
 import unicodedata
 from collections import Counter
 from pathlib import Path
+
+if __package__:
+    from .private_paths import private_path
+else:
+    from private_paths import private_path
 
 CATEGORIES = {
     "Antipasti": "antipasti",
@@ -27,7 +34,7 @@ CATEGORIES = {
 }
 HEADING = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 LINK = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
-QUANTITY = re.compile(r"^(\d+(?:[,.]\d+)?)\s+([\w°%]+)(?:\s|$)", re.U)
+QUANTITY = re.compile(r"(\d+(?:[,.]\d+)?)\s+([^\W\d_]+)", re.U)
 NUMBER = re.compile(r"\d+(?:[,.]\d+)?")
 PARTS = re.compile(r"\s+[–—-]\s+")
 BAD_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:\|[-: ]+\|)+\s*$")
@@ -100,7 +107,7 @@ def parse_ingredients(markdown: str) -> list[dict]:
         # Markdown sections, but are not an ingredient or a scaling operand.
         if len(parts) < 2:
             continue
-        amount = QUANTITY.match(parts[1]) if len(parts) > 1 else None
+        amount = QUANTITY.fullmatch(parts[1].strip())
         items.append({
             "ordinal": len(items), "group_it": group, "group_en": "",
             "text_it": stripped, "text_en": "",
@@ -116,6 +123,11 @@ def number_inventory(markdown: str) -> Counter:
     return Counter(token.replace(",", ".") for token in NUMBER.findall(markdown))
 
 
+def table_numbers(markdown: str) -> list:
+    return [[number_inventory(cell) for cell in line.strip().strip("|").split("|")]
+            for line in markdown.splitlines() if line.strip().startswith("|")]
+
+
 def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     source = Path(entry["path"])
     raw_bytes = source.read_bytes()
@@ -127,11 +139,15 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     info_section = section_named(parts, "INFORMAZIONI")
     details = info(info_section)
     portions = details.get("Porzioni", "")
-    yield_match = re.match(r"^\s*(\d+(?:[,.]\d+)?)(?!\s*[-–])(?:\s+(.+))?$", portions)
-    # An interval or absent serving count has no safe scaling denominator.
-    # Keep the literal source text and measured ingredient amounts unchanged.
-    if re.search(r"\d\s*[-–]\s*\d", portions):
-        yield_match = None
+    yield_match = re.fullmatch(r"\s*(\d+(?:[,.]\d+)?)(?:\s+(.+?))?\s*", portions)
+    # A yield may specify a weight or pan dimensions after the count. Only the
+    # count is the denominator; preserve its entire unit for display.
+    if yield_match:
+        unit = yield_match[2] or ""
+        ambiguous = (re.match(r"[-–—/±~]|(?:o|a|oppure)\b", unit, re.I) or
+                     re.search(r"\b(?:circa|abbondanti|scarse)\b", unit, re.I))
+        if float(yield_match[1].replace(",", ".")) <= 0 or ambiguous:
+            yield_match = None
     difficulty = re.match(r"^\s*([1-5])\s*/\s*5", details.get("Difficoltà", ""))
     english_ingredients = translated.get("ingredients", [])
     if english_ingredients and len(english_ingredients) != len(ingredients):
@@ -145,7 +161,8 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     en_complete = bool(
         translated.get("reviewed") is True and translated.get("title")
         and translated.get("markdown") and english_ingredients
-        and all(item["text_en"] for item in ingredients)
+        and len(translated["title"].strip()) >= 2 and len(translated["markdown"].strip()) >= 30
+        and all(item["text_en"].strip() for item in ingredients)
     )
     number_match = (number_inventory(raw) == number_inventory(translated["markdown"])
                     if translated.get("markdown") else False)
@@ -155,9 +172,19 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
     if translated.get("markdown"):
         english_preamble, english_parts = sections(translated["markdown"])
         english_lines = parse_ingredients(section_named(english_parts, "INGREDIENTS"))
+        # Totals alone would accept swapped quantities or nutrition columns.
+        number_match = (number_match and
+                        all(number_inventory(it["text_it"]) == number_inventory(it["text_en"])
+                            for it in ingredients) and
+                        all(number_inventory(it["raw"]) == number_inventory(en["raw"])
+                            and table_numbers(it["raw"]) == table_numbers(en["raw"])
+                            for it, en in zip(parts, english_parts)))
         structure_match = (bool(preamble.strip()) == bool(english_preamble.strip())
                            and len(parts) == len(english_parts)
                            and [p["level"] for p in parts] == [p["level"] for p in english_parts]
+                           and all(not it["raw"].partition("\n")[2].strip() or
+                                   en["raw"].partition("\n")[2].strip()
+                                   for it, en in zip(parts, english_parts))
                            and len(english_lines) == len(ingredients)
                            and all(a["text_en"] == b["text_it"] and
                                    a["group_en"] == b["group_it"]
@@ -169,7 +196,7 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
         "slug": slugify(entry["title"]),
         "category": CATEGORIES[entry["category"]],
         "source_key": source_key,
-        "source_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+        "source_sha256": hashlib.sha256(raw_bytes).hexdigest(),
         "original_markdown": raw,
         "base_yield": yield_match.group(1).replace(",", ".") if yield_match else None,
         "yield_unit": (yield_match.group(2) or "porzioni") if yield_match else portions or None,
@@ -203,22 +230,30 @@ def parse_recipe(entry: dict, translations: dict | None = None) -> dict:
 
 def build(manifest: list[dict], translations: dict | None = None) -> tuple[list[dict], dict]:
     recipes, issues = [], []
-    keys, slugs = set(), set()
+    keys, slugs = set(), {}
+    duplicates = set()
     for entry in manifest:
-        if entry["source_key"] in keys:
-            issues.append({"kind": "duplicate_source", "source_key": entry["source_key"]})
+        key = entry.get("source_key") if isinstance(entry, dict) else None
+        if not isinstance(key, str) or not key.strip():
+            issues.append({"kind": "conversion_error", "detail": "missing source key"})
             continue
-        keys.add(entry["source_key"])
+        if key in keys:
+            issues.append({"kind": "duplicate_source", "source_key": key})
+            duplicates.add(key)
+            continue
+        keys.add(key)
         try:
             recipe = parse_recipe(entry, translations)
-        except (KeyError, UnicodeError, OSError, ValueError) as exc:
-            issues.append({"kind": "conversion_error", "source_key": entry["source_key"],
-                           "detail": str(exc)})
+            if not recipe["slug"] or len(recipe["it"]["title"].strip()) < 2:
+                raise ValueError("invalid Italian title or slug")
+        except (KeyError, TypeError, UnicodeError, OSError, ValueError) as exc:
+            issues.append({"kind": "conversion_error", "source_key": key, "detail": str(exc)})
             continue
         if recipe["slug"] in slugs:
-            issues.append({"kind": "duplicate_slug", "source_key": entry["source_key"]})
+            issues.append({"kind": "duplicate_slug", "source_key": key})
+            duplicates.update((slugs[recipe["slug"]], key))
             continue
-        slugs.add(recipe["slug"])
+        slugs[recipe["slug"]] = key
         recipes.append(recipe)
         if not recipe["ingredients"]:
             issues.append({"kind": "no_ingredients", "source_key": entry["source_key"]})
@@ -232,16 +267,32 @@ def build(manifest: list[dict], translations: dict | None = None) -> tuple[list[
             issues.append({"kind": "translation_link_mismatch", "source_key": entry["source_key"]})
         if not recipe["base_yield"]:
             issues.append({"kind": "non_numeric_yield", "source_key": entry["source_key"]})
+    for field in ("source_sha256", "english_title"):
+        seen = {}
+        for recipe in recipes:
+            value = (recipe[field] if field == "source_sha256" else
+                     (recipe["en"] or {}).get("title", "").strip().casefold())
+            if not value:
+                continue
+            if value in seen:
+                issues.append({"kind": "duplicate_" + field, "source_key": recipe["source_key"]})
+                duplicates.update((recipe["source_key"], seen[value]))
+            seen[value] = recipe["source_key"]
     by_title = {slugify(r["it"]["title"]): r for r in recipes}
     for recipe in recipes:
+        if recipe["source_key"] in duplicates:
+            recipe["_can_publish"] = False
         for link in recipe["links"]:
             target = by_title.get(slugify(link["target_title_it"]))
             if not target:
+                recipe["_can_publish"] = False
                 issues.append({"kind": "unresolved_link",
                                "source_key": recipe["source_key"],
                                "target_title_it": link["target_title_it"]})
             else:
                 link["target_source_key"] = target["source_key"]
+                if target["source_key"] in duplicates:
+                    recipe["_can_publish"] = False
     counts = dict(Counter(r["category"] for r in recipes))
     report = {"sources": len(manifest), "converted": len(recipes),
               "source_bytes_verified": sum(len(r["original_markdown"].encode("utf-8")) for r in recipes),
@@ -256,17 +307,27 @@ def main() -> None:
     cli.add_argument("output", type=Path)
     cli.add_argument("--translations", type=Path)
     args = cli.parse_args()
-    if args.output.resolve().is_relative_to(Path.cwd().resolve()):
-        cli.error("private output must be outside the public repository checkout")
+    try:
+        output = private_path(args.output)
+    except ValueError as exc:
+        cli.error(str(exc))
+    os.umask(0o077)
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     translations = (json.loads(args.translations.read_text(encoding="utf-8"))
                     if args.translations else None)
     converted, report = build(manifest, translations)
-    args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "converted.json").write_text(
-        json.dumps(converted, ensure_ascii=False, indent=2), encoding="utf-8")
-    (args.output / "report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    inputs = {args.manifest.resolve(), *(Path(e["path"]).resolve() for e in manifest
+                                          if isinstance(e, dict) and isinstance(e.get("path"), str))}
+    if args.translations:
+        inputs.add(args.translations.resolve())
+    files = {"converted.json": converted, "report.json": report}
+    if any((output / name).resolve() in inputs for name in files):
+        cli.error("output would overwrite an input file")
+    for name, value in files.items():
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output, delete=False) as out:
+            json.dump(value, out, ensure_ascii=False, indent=2)
+        os.replace(out.name, output / name)
     print(json.dumps({k: v for k, v in report.items() if k != "anomalies"}, ensure_ascii=False))
 
 

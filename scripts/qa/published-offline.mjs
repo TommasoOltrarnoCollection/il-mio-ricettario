@@ -17,14 +17,14 @@ if (stackURL && !/^http:\/\/127\.0\.0\.1:\d+$/.test(stackURL)) throw new Error('
 const key = stackURL ? process.env.BRACE_LOCAL_PUBLIC_KEY : 'sb_publishable_test_fixture';
 const id = '11111111-2222-4333-8444-555555555555';
 const recipe = {
-  id, slug: 'pane-di-prova', status: 'published', category: 'pane-schiacciata',
+  id, slug: 'schiacciata-al-rosmarino', status: 'published', category: 'pane-schiacciata', created_at: '2026-01-01',
   base_yield: 4, yield_unit: 'porzioni', revision: 1, difficulty: 2,
   portions_raw: '4', info_raw: '|Tempo totale|45 min|', nutrition_raw: '',
   recipe_texts: [
-    {locale: 'it', translation_state: 'original', title: 'Pane di prova', description: '',
+    {locale: 'it', translation_state: 'original', title: 'Schiacciata al rosmarino', description: '',
       sections: [{heading: 'INGREDIENTI', level: 2, raw: '## INGREDIENTI\nFarina – 350 g\nSi può usare la semola.'},
         {heading: 'PROCEDIMENTO', level: 2, raw: '## PROCEDIMENTO\nImpasta la farina.'}]},
-    {locale: 'en', translation_state: 'reviewed', title: 'Test bread', description: '',
+    {locale: 'en', translation_state: 'reviewed', title: 'Rosemary focaccia', description: '',
       sections: [], translated_markdown: '## Ingredients\nFlour — 350 g\nSemolina can also be used.\n## Method\nKnead the flour.'},
   ],
   recipe_ingredients: [{ordinal: 0, group_it: 'Impasto', group_en: 'Dough',
@@ -39,7 +39,7 @@ const recipe = {
 };
 
 const companion = {
-  ...recipe, id: '22222222-2222-4333-8444-555555555555', slug: 'salsa-di-prova', recipe_photos: [], recipe_links: [],
+  ...recipe, id: '22222222-2222-4333-8444-555555555555', slug: 'salsa-di-prova', created_at: '2026-01-02', recipe_photos: [], recipe_links: [],
   recipe_texts: recipe.recipe_texts.map(text => ({...text, title: text.locale === 'it' ? 'Salsa di prova' : 'Test sauce'})),
 };
 
@@ -108,7 +108,7 @@ try {
   }
 
   const target = stackURL ? 'local-antonino-test' : id;
-  const title = stackURL ? 'Prova locale' : 'Pane di prova';
+  const title = stackURL ? 'Prova locale' : 'Schiacciata al rosmarino';
   const publicRequests = [];
   page.on('request', request => {
     if (new URL(request.url()).origin === apiURL) publicRequests.push(request);
@@ -154,7 +154,7 @@ try {
   await brace(page.getByText('Stai consultando la copia salvata sul dispositivo.')).toBeVisible();
   await checkPhoto();
   await page.getByRole('button', {name: 'Switch to English'}).click();
-  await brace(heading).toHaveText(stackURL ? 'Local test' : 'Test bread');
+  await brace(heading).toHaveText(stackURL ? 'Local test' : 'Rosemary focaccia');
   if (!stackURL) {
     await brace(page.getByText('Semolina can also be used.', {exact:true})).toBeVisible();
     await page.getByRole('img', {name:'Rolled dough'}).scrollIntoViewIfNeeded();
@@ -179,14 +179,17 @@ try {
     await brace(heading).toHaveText('Collection unavailable');
     catalogMode = 'published';
     await page.getByRole('button', {name: 'Retry'}).click();
-    await brace(heading).toHaveText('Test bread');
+    await brace(heading).toHaveText('Rosemary focaccia');
     unreadableCover = true;
     await page.goto(appURL + '/#recipe/' + target);
     await brace(page.getByText('Photo unavailable', {exact:true})).toBeVisible();
-    await brace(heading).toHaveText('Test bread');
+    await brace(heading).toHaveText('Rosemary focaccia');
+    await context.setOffline(true);
     unreadableCover = false;
-    await page.reload();
-    await checkPhoto();
+    await context.setOffline(false);
+    const cover = page.locator('.recipe-hero img');
+    await brace(cover).toBeVisible();
+    await cover.evaluate(element => element.decode());
   }
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);
 

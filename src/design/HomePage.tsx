@@ -4,7 +4,9 @@ import { Icon } from './Icon';
 
 export function HomePage({ recipes, lang }: { recipes: readonly Recipe[]; lang: Language }) {
   const it = lang === 'it';
-  const feature = recipes.find(recipe => recipe.id === 'bread') ?? recipes[0];
+  const feature = recipes.find(recipe => recipe.slug === 'schiacciata-al-rosmarino' || recipe.title.it.toLowerCase() === 'schiacciata al rosmarino')
+    ?? recipes.find(recipe => recipe.category.id === 'pane-schiacciata' && /^schiacciata\b/i.test(recipe.title.it))
+    ?? recipes[0];
   if (!feature) return (
     <section className="page-wrap"><header className="page-heading"><h1>Il mio ricettario</h1></header>
       <p>{it ? 'Nessuna ricetta pubblicata.' : 'No recipes have been published.'}</p>
@@ -27,7 +29,7 @@ export function HomePage({ recipes, lang }: { recipes: readonly Recipe[]; lang: 
           </div>
           <p className="cover-description">{feature.description[lang]}</p>
           <div className="brace-actions">
-            {feature.steps.some(step => step.text[lang].trim()) && <a href={`#kitchen/${featuredRoute}`} className="action primary home-primary"><Icon name="chef" />{it ? 'Inizia a cucinare' : 'Start cooking'}</a>}
+            {feature.steps.some(step => step.text[lang].trim()) && <a href={`#kitchen/${featuredRoute}/1`} className="action primary home-primary"><Icon name="chef" />{it ? 'Inizia a cucinare' : 'Start cooking'}</a>}
             <a href={`#recipe/${featuredRoute}`} className="quiet-link">{it ? 'Leggi la ricetta' : 'Read the recipe'}</a>
           </div>
         </div>

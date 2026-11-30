@@ -69,7 +69,7 @@ function readSections(text: Row, ingredientLines: Set<string>) {
 function parseIngredient(text: string, amount: number, storedUnit: string) {
   // Native authoring may provide a simple name alongside the numeric quantity/unit.
   // Structured imports carry the full original line, including any qualifications.
-  if (storedUnit && text.trim() && !/[0-9–—~±]|\s-\s|\b(?:circa|about|approx(?:imately)?|quanto basta|to taste)\b|q\.b\./i.test(text)) {
+  if (text.trim() && !/[0-9–—~±]|\s-\s|\b(?:circa|about|approx(?:imately)?|quanto basta|to taste)\b|q\.b\./i.test(text)) {
     return {name: text, unit: storedUnit, separate: true}
   }
   const match = text.match(/^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s+([^\s,;]+)(.*)$/u)
@@ -151,7 +151,9 @@ function readNutrition(raw: Localized): Nutrition | null {
       if (!field) continue
       const value = row[index]?.match(/^(\d+(?:[.,]\d+)?)\s*(g|kcal)?$/i)
       const expected = field === 'kcal' ? 'kcal' : 'g'
-      if (!value || (value[2]?.toLowerCase() !== expected && !new RegExp('\\b' + expected + '\\b', 'i').test(row[0]))) continue
+      if (!value) continue
+      const correctUnit = value[2] ? value[2].toLowerCase() === expected : new RegExp('\\b' + expected + '\\b', 'i').test(row[0])
+      if (!correctUnit) continue
       nutrients[field] = Number(value[1].replace(',', '.'))
     }
     if (Object.keys(nutrients).length) result[basis] = nutrients

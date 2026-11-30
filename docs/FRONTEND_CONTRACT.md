@@ -6,11 +6,11 @@ original Markdown in frontend assets. Anonymous reads require no sign-in.
 
 | UI concern | API contract | Behavior |
 | --- | --- | --- |
-| Catalog | `GET /rest/v1/recipes?select=id,slug,category,base_yield,yield_unit,metadata,revision,recipe_texts(locale,title,description)&order=created_at.desc` | Anon RLS filters unpublished recipes. Select IT or EN by locale; fall back to IT only with an explicit translation indicator. |
-| Detail | `GET /rest/v1/recipes?slug=eq.<encoded>&select=*,recipe_texts(*),recipe_ingredients(*),recipe_links(*),recipe_photos(*)&limit=1` | Sort ingredients, links and photos by `ordinal`. Markdown is content, not trusted HTML; sanitize rendering and links. Unknown slug → 404 view. |
+| Catalog and detail | `GET /rest/v1/recipes` with `status=eq.published`, `order=id.asc`, an explicit column projection and nested text, ingredients, links and photos. The next page starts at `id=gt.<last-id>`. | Brace uses one catalog for both screens. Both languages must be present. The adapter sorts child rows by ordinal and displays an unknown-slug view for absent recipes. The exact projection is tested against generated local types. |
 | Scaling | `quantity * requested_yield / base_yield` only when `scalable=true` and `base_yield` is numeric. | Preserve original line and unit for nonnumeric, approximate and missing-yield entries. No inferred portions. |
 | Photos | `GET /storage/v1/object/authenticated/recipe-photos/<encoded-path>` with publishable key, anon JWT/header. | Private bucket; no `/object/public/` URL. Fetch as blob for image display; IT/EN alt from `recipe_photos`. Do not cache drafts publicly. |
-| Links | Resolve `target_recipe_id` to recipe slug; display `target_title_it` for unresolved targets. | Handle absent/unpublished target without exposing its draft. |
+| Links | Resolve `target_recipe_id` to the visible recipe slug. Unresolved references retain their source title. A resolved link to a draft becomes visible when its target is published. | Handle absent/unpublished target without exposing its draft. |
+| Author photo folder | `POST /rest/v1/rpc/photo_upload_folder` with an enabled author session and an empty JSON object. | The returned UUID is the author’s persistent upload folder. Use a new opaque file name inside it. |
 | Author save | `POST /rest/v1/rpc/save_recipe` with `p_document`, `p_expected_revision`, `p_publish`, `p_request_id`, authenticated user JWT. | Use the verified-save CLI or equivalent private editor. HTTP 409 means refresh/review conflict; never silently overwrite. Read back returned ID/revision/status. |
 
 The `sections` JSON and complete `translated_markdown` carry original ordering
@@ -21,5 +21,8 @@ fetched by public clients. The frontend integration must test anonymous catalog,
 detail, image download, language switch, link navigation, missing-yield scaling,
 mobile keyboard/screen reader and absence of secrets in the production bundle.
 
-The API shape is a candidate until F3 checks generated types against the
-applied migration and records the exact deployed frontend/backend SHAs.
+The public recipe projection excludes editorial identity columns and the original
+source hash. Both client SQL roles are denied direct access to those columns. For an authorized import the save receipt returns the checked SHA-256 from the private source.
+The frontend contract test checks the actual projection, field types and
+relationships on the locally migrated schema. See [the adapter](../src/data/catalog.ts)
+and [the contract test](../scripts/qa/check-schema.mjs).

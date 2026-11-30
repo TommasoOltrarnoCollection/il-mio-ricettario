@@ -26,7 +26,7 @@ identifiers, translations or keys. The design F1 branch can proceed independentl
 RLS grants only SELECT on the five public tables. Anonymous clients see published
 recipes and their children. Enabled authors see only their own drafts; a
 publisher can inspect all drafts for editorial review. Public tables have no
-direct INSERT/UPDATE/DELETE grants. The `save_recipe` security-definer RPC
+direct INSERT/UPDATE/DELETE grants. The `save_recipe` RPC delegates to a private security-definer function that
 validates permissions, revision, duplicate slug/source, English review, ingredient
 coverage and photo existence in one transaction. IT/EN titles are unique per
 locale (case-insensitive after trimming); an imported original and its SHA-256
@@ -39,8 +39,9 @@ idempotency UUID; a repeated request returns the original result, while a
 changed request under the same UUID fails. Client reads the saved revision back.
 
 Photo uploads are allowed only to authenticated, enabled authors; object files
-cannot be replaced or deleted via the client. Storage downloads require a
-matching published recipe. The private bucket has a 10 MB limit and accepts
+cannot be replaced or deleted via the client. Anonymous Storage downloads require
+a matching published recipe. The author can check uploads in the assigned folder,
+and an editor can review photos attached to visible drafts. The private bucket has a 10 MB limit and accepts
 JPEG, PNG, WebP or AVIF. A real/generated label is mandatory. The first live
 integration check must exercise anonymous object download and image visibility
 through the chosen Storage URL type.

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 const dist = 'dist';
@@ -24,3 +24,8 @@ const source = template.replace('__BUILD_ID__', hash.digest('hex').slice(0, 20))
   .replace('/* BUILD_FILES */ []', JSON.stringify(urls));
 await writeFile(join(dist, 'sw.js'), source);
 console.log(`Offline build includes ${urls.length} files.`);
+
+// Keep the approved domain in the package. The browser only precaches app resources.
+if (process.argv.includes('--pages')) {
+  await copyFile('CNAME', join(dist, 'CNAME'));
+}

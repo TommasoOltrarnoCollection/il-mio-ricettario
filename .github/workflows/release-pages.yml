@@ -1,0 +1,63 @@
+name: Release Pages manually
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Full approved source SHA on main, or the previous release SHA for rollback
+        type: string
+        required: true
+      worker_sha256:
+        description: SHA-256 of sw.js in the approved Pages package
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ricettario-pages-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the approved source
+        env:
+          APP_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          [[ "$APP_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$APP_SHA" "$GITHUB_SHA"
+          git checkout --detach "$APP_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - run: npm ci --no-fund
+      - name: Build and verify the approved package
+        env:
+          VITE_SUPABASE_URL: https://cmcsbartuhsbruzqccfx.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.RECIPE_PUBLISHABLE_KEY }}
+          EXPECTED: ${{ inputs.worker_sha256 }}
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          npm run build:pages
+          node scripts/qa/check-pages.mjs
+          printf '%s  dist/sw.js\n' "$EXPECTED" | sha256sum --check
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: dist
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the verified artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
