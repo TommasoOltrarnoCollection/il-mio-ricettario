@@ -47,8 +47,9 @@ const work = await mkdtemp(join(tmpdir(), 'brace-published-'));
 const dist = join(work, 'dist');
 const seen = [];
 let catalogMode = 'published';
+let unreadableCover = false;
 const photoPath = '/storage/v1/object/authenticated/recipe-photos/fixtures/pane.png';
-const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=', 'base64');
+const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4tqAciBggFAA7dgg1wlwTswAAAABJRU5ErkJggg==', 'base64');
 const api = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -69,7 +70,7 @@ const api = createServer((req, res) => {
     res.writeHead(200, {'Content-Type': 'application/json'})
       .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion]));
   } else if ([photoPath, photoPath.replace('pane.png', 'passo.png')].includes(url.pathname)) {
-    res.writeHead(200, {'Content-Type': 'image/png'}).end(photo);
+    res.writeHead(200, {'Content-Type': 'image/png'}).end(unreadableCover && url.pathname === photoPath ? Buffer.alloc(8) : photo);
   } else {
     res.writeHead(404).end();
   }
@@ -179,6 +180,13 @@ try {
     catalogMode = 'published';
     await page.getByRole('button', {name: 'Retry'}).click();
     await brace(heading).toHaveText('Test bread');
+    unreadableCover = true;
+    await page.goto(appURL + '/#recipe/' + target);
+    await brace(page.getByText('Photo unavailable', {exact:true})).toBeVisible();
+    await brace(heading).toHaveText('Test bread');
+    unreadableCover = false;
+    await page.reload();
+    await checkPhoto();
   }
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);
 

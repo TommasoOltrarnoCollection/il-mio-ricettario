@@ -4,9 +4,10 @@ import type { Recipe } from './model'
 
 type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {recipe: Pick<Recipe, 'id' | 'revision' | 'image'> & {thumbnail?: string}; thumbnail?: boolean}
 
-export function Photo({recipe, thumbnail, alt = '', className, loading, ...props}: Props) {
+export function Photo({recipe, thumbnail, alt = '', className, loading, lang, onError, ...props}: Props) {
   const placeholder = useRef<HTMLSpanElement>(null)
   const [resolved, setResolved] = useState<{key: string; url: string} | null>(null)
+  const [unavailable, setUnavailable] = useState('')
   const remote = recipe.image !== '' && !recipe.image.startsWith(import.meta.env.BASE_URL + 'assets/')
   const key = recipe.id + '/' + recipe.revision + '/' + recipe.image
   useEffect(() => {
@@ -19,8 +20,9 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, ...props
       void readPhoto(config, recipe.image, recipe.revision, controller.signal).then(blob => {
         if (controller.signal.aborted) return
         objectUrl = URL.createObjectURL(blob)
+        setUnavailable('')
         setResolved({key, url: objectUrl})
-      }).catch(() => { /* Keep the neutral graphic when a photo is unavailable. */ })
+      }).catch(() => { if (!controller.signal.aborted) setUnavailable(key) })
     }
     let observer: IntersectionObserver | undefined
     if (loading === 'lazy' && placeholder.current && typeof IntersectionObserver !== 'undefined') {
@@ -39,6 +41,13 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, ...props
     }
   }, [loading, remote, key, recipe.image, recipe.revision])
   const source = remote ? (resolved?.key === key ? resolved.url : '') : (thumbnail && recipe.thumbnail ? recipe.thumbnail : recipe.image)
-  if (source) return <img {...props} alt={alt} className={className} src={source} loading={loading}/>
+  if (source && unavailable !== key) return <img {...props} alt={alt} lang={lang} className={className} src={source} loading={loading}
+    onError={event => { setUnavailable(key); onError?.(event) }}/>
+
+  const failed = unavailable === key && alt
+  const label = lang === 'en' ? 'Photo unavailable' : 'Foto non disponibile'
+  if (failed) return <span className={className} role="img" lang={lang} aria-label={label + ' · ' + alt}>
+    <span className="photo-status">{label}</span>
+  </span>
   return <span ref={placeholder} className={className} role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}/>
 }

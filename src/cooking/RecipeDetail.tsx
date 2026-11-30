@@ -116,7 +116,7 @@ export function RecipeDetail({recipe, recipes, lang, backHref}: {recipe: Recipe;
   const related = [...relatedIds].flatMap(id => recipes.find(other => other.id === id) ?? []);
   const citations = [...new Set(recipe.related.filter(link => !link.id).map(link => link.sourceTitle).filter(Boolean))];
   return <article className="page-wrap recipe-page"><BackLink href={backHref || '#archive'} label={tr(lang, 'Torna alla raccolta', 'Back to collection')}/>
-    <div className="recipe-hero"><figure className="recipe-photo"><Photo recipe={recipe} alt={recipe.imageAlt[lang]} className="card-photo"/>
+    <div className="recipe-hero"><figure className="recipe-photo"><Photo recipe={recipe} lang={lang} alt={recipe.imageAlt[lang]} className="card-photo"/>
       {recipe.imageCredit[lang] && <figcaption>{recipe.imageCredit[lang]}</figcaption>}</figure>
       <div className="recipe-intro"><a className="eyebrow" href={`#archive/${encodeURIComponent(recipe.category.id)}`}>{recipe.category[lang]}</a>
         <h1>{recipe.title[lang]}</h1><p className="recipe-deck">{recipe.description[lang]}</p>
@@ -133,7 +133,7 @@ export function RecipeDetail({recipe, recipes, lang, backHref}: {recipe: Recipe;
     </section></div><Nutrition recipe={recipe} lang={lang}/>
     {!!recipe.additionalPhotos?.length && <section className="related-section"><h2 className="section-title">{tr(lang, 'Foto della ricetta', 'Recipe photos')}</h2>
       <div className="recipe-grid">{recipe.additionalPhotos.map(photo => <figure key={photo.image} className="recipe-photo">
-        <Photo recipe={{id: recipe.id, revision: recipe.revision, image: photo.image}} alt={photo.imageAlt[lang]} loading="lazy" className="card-photo"/>
+        <Photo recipe={{id: recipe.id, revision: recipe.revision, image: photo.image}} lang={lang} alt={photo.imageAlt[lang]} loading="lazy" className="card-photo"/>
         <figcaption>{photo.imageCredit[lang]}</figcaption></figure>)}</div></section>}
     {(related.length > 0 || citations.length > 0) && <section className="related-section"><h2 className="section-title">{tr(lang, 'Ricette collegate', 'Related recipes')}</h2>
       <div className="recipe-grid">{related.map(other => <RecipeCard key={other.id} recipe={other} lang={lang} favorite={favorites.includes(other.id)} onToggleFavorite={toggleFavorite} headingLevel={3}/>)}</div>
