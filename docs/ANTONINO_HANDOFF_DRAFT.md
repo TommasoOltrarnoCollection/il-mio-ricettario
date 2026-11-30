@@ -47,8 +47,10 @@ this local rehearsal.
 1. Authenticate with the dedicated account; keep the short-lived access token
    only in a private runtime. Never request a service-role key or access to
    SQL, repository configuration, hosting, backups or role tables.
-2. Before each creation, inspect slugs, titles and source keys with the
-   assigned editorial visibility. Confirm category, full Italian original,
+2. Before each creation, look up visible slugs and titles. For an imported
+   source, the authorized operator checks its source key and UUID in the private
+   import journal. On later edits, use the saved complete private payload for
+   that UUID so the immutable source fields match. Confirm category, full Italian original,
    numeric/approximate quantities, yield and all links. If a match is uncertain,
    stop and report it rather than creating a second recipe.
 3. Translate and review every section, including nutrition, temperatures,

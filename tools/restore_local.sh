@@ -107,4 +107,13 @@ if ! python3 "$tools_dir/storage_archive.py" restore "$bundle/objects"; then
   echo 'Keep this local stack. Resume only storage_archive.py restore on the same objects directory.' >&2
   exit 1
 fi
+# Check that the local Storage service wrote into this very database.
+"${sql[@]}" -c "select coalesce(json_agg(name),'[]') from storage.objects where bucket_id='recipe-photos'" > "$work/paths.json"
+python3 - "$work/paths.json" "$bundle/objects/manifest.json" <<'PYTHON'
+import json, sys
+from pathlib import Path
+paths, manifest = (json.loads(Path(arg).read_text()) for arg in sys.argv[1:])
+if sorted(paths) != sorted(entry["name"] for entry in manifest["objects"]):
+    sys.exit("restored database and Storage inventories differ; check both loopback endpoints")
+PYTHON
 echo 'Local recipe and identity replay complete.' >&2

@@ -128,12 +128,14 @@ def verify(destination):
 
 def restore(objects):
     root = storage_root("restore")
-    existing = {name for name, _ in list_objects(root)} if objects else set()
+    existing = dict(list_objects(root)) if objects else {}
     for entry, path in objects:
         name = entry["name"]
+        mime = entry.get("content_type") or mimetypes.guess_type(name)[0] or "application/octet-stream"
         if name not in existing:
-            mime = entry.get("content_type") or mimetypes.guess_type(name)[0] or "application/octet-stream"
             request(object_url(root, name, authenticated=False), path.read_bytes(), mime)
+        elif entry.get("content_type") and existing[name].get("mimetype") != mime:
+            raise ValueError("existing local object has a different content type")
         # Repeated or interrupted restores may already have identical objects.
         verify_blob(request(object_url(root, name)), entry)
 
