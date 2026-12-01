@@ -164,10 +164,6 @@ try {
   await checkPhoto();
   await page.getByRole('button', {name: 'Switch to English'}).click();
   await brace(heading).toHaveText(stackURL ? 'Local test' : 'Rosemary focaccia');
-  await page.goto(appURL + '/#privacy');
-  await brace(page.getByRole('heading', {name:'Privacy and cookies'})).toBeVisible();
-  await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
-  await page.goto(appURL + '/#recipe/' + target);
   if (!stackURL) {
     await brace(page.getByText('Semolina can also be used.', {exact:true})).toBeVisible();
     await page.getByRole('img', {name:'Rolled dough'}).scrollIntoViewIfNeeded();
@@ -204,6 +200,10 @@ try {
     await brace(cover).toBeVisible();
     await cover.evaluate(element => element.decode());
   }
+  await context.setOffline(true);
+  await page.goto(appURL + '/#privacy');
+  await brace(page.getByRole('heading', {name:'Privacy and cookies'})).toBeVisible();
+  await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
   assert.deepEqual(await context.cookies(), []);
   assert.deepEqual([...requestedOrigins].sort(), [...new Set([new URL(appURL).origin, apiURL])].sort());
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);

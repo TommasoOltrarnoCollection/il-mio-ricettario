@@ -15,6 +15,7 @@ Stato 1 dicembre 2026: preparato, non pubblicato. Progetto esclusivo Il mio rice
 | #7 | #6 | Informativa, offline volontario, cancellazione e gate F7 |
 
 I sette rami sono una storia cumulativa, con basi e head verificati su GitHub.
+La PR #8 in bozza espone l'intera storia contro `main` per la revisione finale.
 Nessuna PR è integrata in main. Non unire la catena mentre Pages serve main/root:
 il ricettario remoto ha zero ricette pubblicate e il sito non deve essere
 sostituito da una raccolta vuota o da contenuti dimostrativi. Il candidato
