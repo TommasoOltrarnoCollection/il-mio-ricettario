@@ -5,6 +5,7 @@ const name = namespace + '__BUILD_ID__';
 const files = /* BUILD_FILES */ [];
 const assets = new Set(files.map(path => new URL(path, scope).href));
 const entry = new URL('index.html', scope).href;
+self.addEventListener('message', event => { if (event.data?.type === 'RICETTARIO_ACTIVATE') self.skipWaiting(); });
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -34,7 +35,8 @@ self.addEventListener('fetch', event => {
   if (!isEntry && !assets.has(url.href) && !url.pathname.endsWith('.webp')) return;
   event.respondWith((async () => {
     if (url.pathname.endsWith('.webp')) {
-      return (await caches.match(url.href, {cacheName:'ricettario.demo-photos.v1'})) || fetch(request);
+      return (await caches.match(url.href, {cacheName:'ricettario.approved-photos.v1'})) ||
+        (await caches.match(url.href, {cacheName:'ricettario.demo-photos.v1'})) || fetch(request);
     }
     const cache = await caches.open(name);
     return (await cache.match(isEntry ? entry : url.href)) || fetch(request);

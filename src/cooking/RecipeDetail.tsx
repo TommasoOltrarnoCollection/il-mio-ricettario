@@ -1,6 +1,7 @@
 import './cooking.css';
 import { useEffect, useRef, useState } from 'react';
-import { formatIngredientQuantity, scaledMoldServings, type Language, type Recipe } from '../data';
+import { formatIngredientQuantity, recipeYieldLabel, scaledMoldServings, type Language, type Recipe } from '../data';
+import { scaleIngredientLine, scaleMethodText, scaleSourceNotes } from '../data/scale';
 import { Photo } from '../data/Photo';
 import { SourceText } from '../data/SourceText';
 import { Icon, RecipeCard } from '../design';
@@ -10,7 +11,6 @@ import { clock, ingredientKey } from './state';
 export const recipeHref = (id: string) => `#recipe/${encodeURIComponent(id)}`;
 export const kitchenHref = (id: string, step: number | string) => `#kitchen/${encodeURIComponent(id)}/${step}`;
 export const tr = (lang: Language, it: string, en: string) => lang === 'it' ? it : en;
-const servingLabel = (n: number, lang: Language) => n === 1 ? tr(lang, 'porzione', 'serving') : tr(lang, 'porzioni', 'servings');
 const estimatedPeople = (n: number, lang: Language) => `${tr(lang, 'circa', 'about')} ${Math.max(1, Math.round(n))} ${tr(lang, Math.round(n) === 1 ? 'persona' : 'persone', Math.round(n) === 1 ? 'person' : 'people')}`;
 const moldLabel = (diameter: number, servings: number, lang: Language) => `${diameter} cm (${estimatedPeople(servings, lang)})`;
 
@@ -32,7 +32,7 @@ export function Ingredients({recipe, lang}: {recipe: Recipe; lang: Language}) {
       </div></div>}
     {diameter !== null && diameter !== recipe.moldDiameterCm && <button className="text-link original-portions" onClick={() => cookbook.setMoldDiameter(recipe.id, null)}>{tr(lang, 'Ripristina stampo originale', 'Restore original pan')}</button>}
     {diameter !== null && <p className="muted">{tr(lang, 'Dosi proporzionali alla superficie, a parità di altezza. Persone e tempi di cottura indicativi.', 'Amounts scale with pan area at the same depth. People and baking times are estimates.')}</p>}
-    {diameter === null && selected !== null && <div className="portion-control"><span>{tr(lang, 'Porzioni', 'Servings')}</span>
+    {diameter === null && selected !== null && <div className="portion-control"><span>{recipe.batchUnit?.[lang] ?? tr(lang, 'Porzioni', 'Servings')}</span>
       <div className="stepper">
         <button className="icon-button" disabled={selected <= 1} aria-label={tr(lang, 'Riduci porzioni', 'Decrease servings')} onClick={() => cookbook.setPortions(recipe.id, Math.ceil(selected) - 1)}><Icon name="minus"/></button>
         <output aria-live="polite" aria-label={tr(lang, 'Porzioni', 'Servings')}>{selected.toLocaleString(lang)}</output>
@@ -44,16 +44,16 @@ export function Ingredients({recipe, lang}: {recipe: Recipe; lang: Language}) {
       {group.title[lang] && <h3 className="group-title">{group.title[lang]}</h3>}
       <ul className="ingredient-list">{group.items.map(item => <li key={item.id}><label className="ingredient-row">
         <input type="checkbox" checked={checked.has(ingredientKey(recipe.id, item.id))} onChange={event => cookbook.setChecked(recipe.id, item.id, event.currentTarget.checked)}/>
-        <span className="ingredient-name">{item.name[lang]}</span>
+        <span className="ingredient-name">{item.sourceLine ? scaleIngredientLine(item.sourceLine[lang], recipe.servings, selected, lang) : item.name[lang]}</span>
         <span className="ingredient-amount">{formatIngredientQuantity(item, recipe.servings, selected, lang)}</span>
       </label></li>)}</ul>
     </div>)}
     {recipe.ingredients.some(group => group.items.some(item => item.eggCount !== undefined)) && <p className="muted">{tr(lang, 'Peso indicativo senza guscio: 1 uovo = 50 g; 1 tuorlo = 17 g. Pesa le uova per precisione.', 'Approximate edible weight: 1 egg = 50 g; 1 yolk = 17 g. Weigh eggs for accuracy.')}</p>}
-    {recipe.ingredientNotes?.[lang] && <SourceText text={recipe.ingredientNotes[lang]}/>}
+    {recipe.ingredientNotes?.[lang] && <SourceText text={scaleMethodText(recipe.ingredientNotes[lang], recipe, selected, lang, diameter ?? undefined)}/>}
   </section>;
 }
 
-function Nutrition({ recipe, lang }: {recipe: Recipe; lang: Language}) {
+function Nutrition({ recipe, lang, servings }: {recipe: Recipe; lang: Language; servings: number | null}) {
   const nutrition = recipe.nutrition;
   const measures = [ ['kcal', tr(lang, 'Energia', 'Energy'), 'kcal'], ['carbs', tr(lang, 'Carboidrati', 'Carbohydrates'), 'g'], ['protein', tr(lang, 'Proteine', 'Protein'), 'g'], ['fat', tr(lang, 'Grassi', 'Fat'), 'g'] ] as const;
   return <section className="nutrition-panel"><h2 className="section-title">{tr(lang, 'Valori nutrizionali', 'Nutrition')}</h2>
@@ -65,16 +65,19 @@ function Nutrition({ recipe, lang }: {recipe: Recipe; lang: Language}) {
         {filled.length ? <dl>{filled.map(([field, name, unit]) => <div key={field}><dt>{name}</dt><dd>{values?.[field]?.toLocaleString(lang)} {unit}</dd></div>)}</dl>
           : <p><span aria-hidden="true">—</span><span className="sr-only">{tr(lang, 'Dato non disponibile', 'Not available')}</span></p>}</div>;
     })}</div>
-    {nutrition?.raw?.[lang] && <SourceText text={nutrition.raw[lang]}/>}
+    {nutrition?.raw?.[lang] && <>
+      {recipe.servings !== null && servings !== null && Math.abs(servings - recipe.servings) > 1e-10 && <p className="muted">{tr(lang, 'La scheda nutrizionale qui sotto riporta i dati della ricetta originale, comprese le porzioni originali.', 'The source nutrition panel below shows the original recipe data, including its original serving count.')}</p>}
+      <SourceText text={nutrition.raw[lang]}/>
+    </>}
   </section>;
 }
 
 export function recipeText(recipe: Recipe, lang: Language, servings: number | null, diameter?: number) {
-  const amount = diameter !== undefined && servings !== null ? moldLabel(diameter, servings, lang) : servings !== null ? `${servings.toLocaleString(lang)} ${servingLabel(servings, lang)}` : recipe.yieldLabel[lang];
+  const amount = diameter !== undefined && servings !== null ? moldLabel(diameter, servings, lang) : servings !== null ? recipeYieldLabel(recipe, servings, lang) : recipe.yieldLabel[lang];
   const facts = [recipe.minutes !== null ? `${recipe.minutes} min` : '', amount].filter(Boolean).join(' · ');
-  const ingredients = recipe.ingredients.flatMap(group => [group.title[lang], ...group.items.map(item => [formatIngredientQuantity(item, recipe.servings, servings, lang), item.name[lang]].filter(Boolean).join(' '))]);
-  const method = recipe.steps.filter(step => step.text[lang].trim()).map((step, i) => `${i + 1}. ${[step.title[lang], step.text[lang]].filter(Boolean).join(' — ')}`);
-  return [recipe.title[lang], recipe.description[lang], facts, '', ...ingredients, recipe.ingredientNotes?.[lang] || '', '', ...method, recipe.notes[lang]].join('\n').trim();
+  const ingredients = recipe.ingredients.flatMap(group => [group.title[lang], ...group.items.map(item => item.sourceLine ? scaleIngredientLine(item.sourceLine[lang], recipe.servings, servings, lang) : [formatIngredientQuantity(item, recipe.servings, servings, lang), item.name[lang]].filter(Boolean).join(' '))]);
+  const method = recipe.steps.filter(step => step.text[lang].trim()).map((step, i) => `${i + 1}. ${[step.title[lang], scaleMethodText(step.text[lang], recipe, servings, lang, diameter)].filter(Boolean).join(' — ')}`);
+  return [recipe.title[lang], recipe.description[lang], facts, '', ...ingredients, recipe.ingredientNotes?.[lang] ? scaleMethodText(recipe.ingredientNotes[lang], recipe, servings, lang, diameter) : '', '', ...method, scaleSourceNotes(recipe.notes[lang], recipe, servings, lang, diameter)].join('\n').trim();
 }
 
 function Share({ recipe, lang, servings, diameter }: { recipe: Recipe; lang: Language; servings: number | null; diameter?: number }) {
@@ -134,16 +137,16 @@ export function RecipeDetail({recipe, recipes, lang, backHref}: {recipe: Recipe;
       <div className="recipe-intro"><a className="eyebrow" href={`#archive/${encodeURIComponent(recipe.category.id)}`}>{recipe.category[lang]}</a>
         <h1>{recipe.title[lang]}</h1><p className="recipe-deck">{recipe.description[lang]}</p>
         <div className="recipe-facts">{recipe.level[lang] && <span>{recipe.level[lang]}</span>}{recipe.minutes !== null && <span><Icon name="timer"/> {recipe.minutes} min</span>}
-          {servings !== null ? <span><Icon name="portions"/> {diameter === undefined ? `${servings.toLocaleString(lang)} ${servingLabel(servings, lang)}` : moldLabel(diameter, servings, lang)}</span> : recipe.yieldLabel[lang] && <span>{recipe.yieldLabel[lang]}</span>}</div>
+          {servings !== null ? <span><Icon name="portions"/> {diameter === undefined ? recipeYieldLabel(recipe, servings, lang) : moldLabel(diameter, servings, lang)}</span> : recipe.yieldLabel[lang] && <span>{recipe.yieldLabel[lang]}</span>}</div>
         <div className="recipe-actions">{method.length > 0 && <a className="action primary" href={kitchenHref(recipe.id, Math.min(steps.get(recipe.id) ?? 1, method.length))}><Icon name="chef"/>{tr(lang, 'Modalità cucina', 'Kitchen mode')}</a>}
           <button className="action secondary save-action" aria-pressed={saved} aria-label={saved ? tr(lang, 'Salvata · Rimuovi dai preferiti', 'Saved · Remove from favorites') : tr(lang, 'Salva nei preferiti', 'Save to favorites')} onClick={() => toggleFavorite(recipe.id)}><Icon name="heart"/>{saved ? tr(lang, 'Salvata', 'Saved') : tr(lang, 'Salva', 'Save')}</button>
           <Share recipe={recipe} lang={lang} servings={servings} diameter={diameter}/></div>
       </div></div>
     <div className="recipe-layout"><Ingredients recipe={recipe} lang={lang}/><section className="method-panel"><h2 className="section-title">{tr(lang, 'Preparazione', 'Method')}</h2>
       {method.length === 0 && <p>{tr(lang, 'Il procedimento non è disponibile in italiano.', 'The method is unavailable in English.')}</p>}
-      <ol className="step-list">{method.map((step, i) => <li key={i}>{step.title[lang] && <h3>{step.title[lang]}</h3>}<p className="source-notes">{step.text[lang]}</p>{step.timer > 0 && <span className="step-duration"><Icon name="timer"/> {clock(step.timer)}</span>}</li>)}</ol>
-      {recipe.notes[lang] && <div className="recipe-notes"><h3>{tr(lang, 'Note', 'Notes')}</h3><SourceText text={recipe.notes[lang]}/></div>}
-    </section></div><Nutrition recipe={recipe} lang={lang}/>
+      <ol className="step-list">{method.map((step, i) => <li key={i}>{step.title[lang] && <h3>{step.title[lang]}</h3>}<p className="source-notes">{scaleMethodText(step.text[lang], recipe, servings, lang, diameter)}</p>{step.timer > 0 && <span className="step-duration"><Icon name="timer"/> {clock(step.timer)}</span>}</li>)}</ol>
+      {recipe.notes[lang] && <div className="recipe-notes"><h3>{tr(lang, 'Note', 'Notes')}</h3><SourceText text={scaleSourceNotes(recipe.notes[lang], recipe, servings, lang, diameter)}/></div>}
+    </section></div><Nutrition recipe={recipe} lang={lang} servings={servings}/>
     {!!recipe.additionalPhotos?.length && <section className="related-section"><h2 className="section-title">{tr(lang, 'Foto della ricetta', 'Recipe photos')}</h2>
       <div className="recipe-grid">{recipe.additionalPhotos.map(photo => <figure key={photo.image} className="recipe-photo">
         <Photo recipe={{id: recipe.id, revision: recipe.revision, image: photo.image}} lang={lang} alt={photo.imageAlt[lang]} loading="lazy" className="card-photo"/>

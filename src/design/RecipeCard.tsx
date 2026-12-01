@@ -19,7 +19,7 @@ export function RecipeCard({ recipe, lang, favorite, onToggleFavorite, headingLe
   return (
     <article className="recipe-card">
       <a className="card-link" href={`#recipe/${encodeURIComponent(recipe.slug)}`}>
-        <div className="card-image"><Photo recipe={recipe} className="card-photo" alt="" loading="lazy" /></div>
+        <div className="card-image"><Photo recipe={recipe} className="card-photo" alt="" thumbnail loading="lazy" /></div>
         <div className="card-content">
           <p className="card-meta"><span>{recipe.category[lang]}</span><span>{[time, recipe.level[lang]].filter(Boolean).join(' · ')}</span></p>
           <Heading className="card-title">{recipe.title[lang]}</Heading>

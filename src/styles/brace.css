@@ -1698,6 +1698,8 @@ body:has([data-page=kitchen]) .site-footer {
 
 .recipe-page .recipe-photo img {
   height: auto;
+  -webkit-mask-image: radial-gradient(ellipse 78% 78% at center, #000 76%, transparent 100%);
+  mask-image: radial-gradient(ellipse 78% 78% at center, #000 76%, transparent 100%);
 }
 
 .recipe-page .card-title, .archive-page .card-title {
