@@ -16,6 +16,7 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, lang, on
     const controller = new AbortController()
     const revalidate = () => setConnection(n => n + 1)
     window.addEventListener('online', revalidate)
+    window.addEventListener('ricettario:offline-enabled', revalidate)
     let objectUrl: string | null = null
     const config = publicConfig()
     function requestImage() {
@@ -39,6 +40,7 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, lang, on
     } else requestImage()
     return () => {
       window.removeEventListener('online', revalidate)
+      window.removeEventListener('ricettario:offline-enabled', revalidate)
       observer?.disconnect()
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)

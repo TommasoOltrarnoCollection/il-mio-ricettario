@@ -32,9 +32,9 @@ Il sito serve asset statici da GitHub Pages e catalogo anonimo da Supabase; i so
 
 ## Gate vincolanti
 
-1. Tommaso conferma titolare (nome/denominazione da pubblicare) e recapito pubblico. `VITE_PRIVACY_CONTROLLER` e `VITE_PRIVACY_CONTACT` sono obbligatori per la build Pages; niente dati societari presunti.
-2. Verificare nel rapporto effettivo con GitHub e Supabase ruoli, conservazione dei log, luoghi di trattamento, subfornitori e garanzie dei trasferimenti; sostituire le frasi provvisorie della pagina.
+1. Titolare confermato dal proprietario il 01/12/2026: Tommaso Pratesi, persona fisica; recapito pubblico `info@oltrarnocollection.it`. La pagina contiene questi dati, senza attribuzione a una società.
+2. Fonti pubbliche: Supabase Free indica un giorno di disponibilità dei log API/database; GitHub indica criteri di conservazione, ma non una durata specifica dei log IP di Pages. Supabase e GitHub dichiarano SCC per trasferimenti pertinenti. Verificare i termini applicabili al rapporto effettivo, i ruoli e i subfornitori prima dell'attestazione conclusiva; nessuna garanzia contrattuale viene qui presunta oltre quanto pubblicato.
 3. Profilo pulito: cookie, localStorage, Cache Storage, service worker, rete, attivazione, revoca, cancellazione e accessibilità IT/EN. Ripetere dopo pubblicazione su dominio effettivo, includendo cookie `.oltrarnocollection.it`.
 4. Solo se non emergono strumenti facoltativi prima della scelta: niente banner generale. Altrimenti disabilitare lo strumento o adottare consenso preventivo libero, granulare e revocabile.
 
-I test unitari e la build locale verificano il codice; le prove browser e i fornitori reali sono gate separati. La disconnessione della sessione browser Strength è stata autorizzata ed eseguita, senza accesso ai suoi dati. La richiesta di autenticazione all'account Ricettario non è stata completata; nessun utente Auth creato, nessun import o deploy.
+La prima CI della PR #7 al commit `3dc9a1f` ha 49/52 test browser verdi, 3 fallimenti identificati e corretti: confronto dell'origine prima della navigazione e mancata cache della foto già visibile all'attivazione offline. La CI tecnica era verde. La nuova CI è obbligatoria. La disconnessione della sessione browser Strength è stata autorizzata ed eseguita, senza accesso ai suoi dati. La richiesta di autenticazione all'account Ricettario non è stata completata; nessun utente Auth creato, nessun import o deploy.

@@ -151,6 +151,7 @@ try {
   await page.getByRole('button', {name:'App e uso offline'}).click();
   await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
   await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('ricettario.public.v1:')));
+  await page.waitForFunction(async () => (await (await caches.open('ricettario.public-photos.v1')).keys()).length > 0);
   await page.getByRole('button', {name:'Chiudi', exact:true}).click();
 
   await context.setOffline(true);

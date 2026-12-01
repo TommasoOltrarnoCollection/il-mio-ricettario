@@ -2,16 +2,15 @@ import { expect, test } from '@playwright/test';
 
 // Each Playwright test starts in a fresh browser context with no prior site data.
 test('privacy notice and local storage choices in a clean browser', async ({page, context}) => {
-  const external: string[] = [];
+  const requestedOrigins: string[] = [];
   page.on('request', request => {
-    const origin = new URL(request.url()).origin;
-    if (origin !== new URL(page.url()).origin) external.push(origin);
+    requestedOrigins.push(new URL(request.url()).origin);
   });
   await page.goto('./#privacy');
   await expect(page.getByRole('heading', {name:'Privacy e cookie'})).toBeVisible();
   expect(await context.cookies()).toEqual([]);
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
-  expect(external).toEqual([]);
+  expect(requestedOrigins.filter(origin => origin !== new URL(page.url()).origin)).toEqual([]);
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   const before = await page.evaluate(async () => ({keys:Object.keys(localStorage), caches:await caches.keys()}));
   expect(before.keys).toEqual([]);

@@ -62,6 +62,7 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
       try {
         localStorage.setItem(offlineChoiceKey, 'enabled'); setSelected(true);
         setNotice(it ? 'Scaricamento del catalogo in corso.' : 'Downloading catalogue.');
+        window.dispatchEvent(new Event('ricettario:offline-enabled'));
         onCatalogChange();
         if (!import.meta.env.VITE_SUPABASE_URL && 'caches' in window) {
           const cache = await caches.open('ricettario.demo-photos.v1');
