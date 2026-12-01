@@ -1,0 +1,119 @@
+# Il mio ricettario — Roadmap
+
+Approved scope: public Italian/English recipe PWA, no visitor login, no Lovable, zero additional recurring costs as a target. React/TypeScript/Vite, GitHub Pages and dedicated Supabase.
+
+| Phase | Deliverable | Acceptance gate |
+| --- | --- | --- |
+| F0 | Infrastructure and CI | Both accounts accessible, isolated repository and DB, domain/HTTPS verified, CI passing |
+| F1 | Visual concept | Brace approved on 30 November 2026 for responsive layouts and kitchen mode |
+| F2 | Recipe model | Versioned migrations, bilingual content, grouped ingredients, portions, nutrition, steps, linked recipes, RLS |
+| F3 | Frontend/PWA | Brace implemented and verified on the PR #2 contract. See the [F3 acceptance record](F3-VERIFICA.md). |
+| F4 | Authoring | Least-privilege authenticated author, validated and idempotent writes, audit, no code permissions |
+| F5 | Migration | Inventory, complete content reconciliation, English translations, no duplicate recipes, source preservation |
+| F6 | Review | Automated tests, mobile/desktop checks, security review, independent Codex review |
+| F7 | Release | Explicit approval, verified deployment and rollback |
+| F8 | Recovery | Documented backup including images, restore rehearsal and maintenance |
+
+## F0 status
+- Repository and dedicated database exist; account access confirmed. Database write and access-policy tests remain outstanding.
+- CNAME file present; DNS and HTTPS require live verification.
+- CI must not deploy. Deployment requires separate explicit approval.
+- Never commit secrets, private recipe sources or personal archive metadata to this public repository.
+- No paid upgrade or live configuration change without approval.
+
+## Parallel technical candidate — 30 November 2026
+
+- F2: candidate migration, RLS, private source/version tables, photo bucket,
+  author RPC and backup/restore scripts prepared. PostgreSQL 17 and full local
+  Supabase Auth/Storage/REST tests pass, including a destructive restore into a
+  newly created disposable instance and a policy restored from the archive.
+- F4: least-privilege author workflow and verified-save CLI prepared; proposed
+  Antonino instructions in `docs/ANTONINO_HANDOFF_DRAFT.md`. A local test author
+  saved a draft through the CLI; a second test author could not read or modify
+  that draft; a separate test publisher published it with a photo. No official
+  instructions or remote account modified.
+- F5: 27 originals inventoried, 96,809 source bytes converted exactly in a
+  private local workspace; all links resolved. Two nonnumeric/missing yields
+  retain their exact source wording and disable automatic ingredient scaling.
+  All 27 English recipes have been translated and reconciled privately. The
+  report checks 96,809 original bytes, 308 ingredient rows, 12 resolved links,
+  numerical values, heading structure, ingredient groups and link targets.
+  Both yield anomalies retain the original text and cannot scale ingredients.
+- The full local Supabase test (CI run 46481298327) passed Auth login, minimum
+  privileges, Storage access, database and photo backup, restore, RLS policy
+  recovery from the archive and policy/grant/RLS fingerprint comparison. It
+  restored Auth users and identities and photo bytes and paths; active sessions,
+  MFA and exact Storage owner/UUID/timestamps were not checked. No live project
+  backup or remote migration has been performed.
+- See `docs/TECHNICAL_HANDOFF.md` for design, tests, limitations and gates.
+  F1 graphical design proceeds on a separate branch; no merge, remote SQL or
+  publication has occurred.
+
+## Pre-release consolidation — 30 November 2026
+
+- Source review of RLS, RPC, Storage and credential boundaries recorded in
+  `docs/SECURITY_REVIEW.md`; hosted grants and an independent final review
+  remain release gates. Auth sessions/MFA and exact Storage owner/UUID/time
+  continuity are explicitly outside the local recovery proof.
+- Encrypted database + object bundle and verified opening added; CI now runs
+  its destructive local recovery from that encrypted artifact. This is not a
+  backup of the hosted Free project.
+- `docs/RELEASE_RUNBOOK.md` specifies remote migration preflight/rollback,
+  private two-pass 27-recipe import, Free-plan checks and publication gates.
+  `docs/FRONTEND_CONTRACT.md` defines the Brace integration boundary.
+- No SQL remotely applied, real author role granted, merge or publication.
+
+## F3 · Candidato Brace, 30 novembre 2026
+
+Il frontend riusa la base tecnica della PR #2 al commit `501371f1d24c1b21f25102592733bb0b5eb3319d`. La PR in bozza confronta il lavoro F3 con quel ramo. Schema, importazione e gestione editoriale restano di competenza della PR #2.
+
+Il collaudo usa ricette sintetiche, uno stack Supabase locale, Chromium desktop e WebKit con profili iPhone e iPad. Il percorso ospite copre la ricerca bilingue, la preparazione con dosi e spunte, i timer, i preferiti, la condivisione e la riapertura offline. La revisione grafica include il confronto con la copertina approvata. [Verifiche F3](F3-VERIFICA.md) · [Confronto visivo Brace](BRACE.md)
+
+Restano ai gate F6 e F7 il collaudo assistivo su dispositivi fisici, la revisione indipendente di rilascio, la verifica sul catalogo autorizzato e la decisione di pubblicazione.
+
+## F6 · Revisione indipendente del candidato cumulativo
+
+Riferimenti F0 `a5ef387`, F2/F4/F5 `501371f`, F3 `ae72f13`. Il [verbale F6](F6-REVISIONE.md) documenta il confronto con i requisiti approvati, le correzioni, i collaudi e le verifiche di competenza del proprietario. La PR di revisione associa il commit consegnato a entrambe le suite CI. Il gate F7 richiede l’approvazione sullo SHA verificato.
+
+## F7 · Checkpoint remoto del 1 dicembre 2026
+
+Il proprietario ha autorizzato il rilascio, rinviando il backup cifrato del vero progetto remoto e la sua prova di ripristino a F8. Il progetto dedicato `cmcsbartuhsbruzqccfx` aveva zero migrazioni applicative, tabelle pubbliche, utenti e bucket prima dell'intervento. La revoca di `EXECUTE` a `PUBLIC`, `anon` e `authenticated` su `public.rls_auto_enable()` è stata applicata con la migrazione remota `20261201090537`; `ensure_rls` è rimasto attivo, ha abilitato la RLS su una tabella di prova poi rimossa, e gli advisor non riportano più gli avvisi della funzione. La migrazione di schema con SHA-256 `dce8e62c8a29d45a1a548d6b842914fa17419b57b252b9c9f5153dd54b5eea1e` è stata applicata una sola volta come versione remota `20261201091529`. Le nove tabelle applicative hanno RLS attiva; il bucket privato richiede controllo finale. Nessuna ricetta, foto, identità editoriale, merge o deploy al momento di questo checkpoint.
+
+I nomi dei file di migrazione sono stati allineati alle versioni registrate da Supabase. Il file di sicurezza è condizionale per gli stack locali che non installano l'event trigger opzionale. L'importazione richiede ancora una sessione operatore autenticata con ruolo publisher dedicato; non assegnare permessi ad Antonino. F8 conserva il backup cifrato remoto e il ripristino isolato; il collaudo sui dispositivi fisici resta aperto. Brace rimane invariato.
+
+## F7-PRIVACY · candidato in revisione, 1 dicembre 2026
+
+- Implementata la pagina unica IT/EN `#privacy`, accessibile dal footer e dalla finestra PWA anche quando l'API del catalogo non risponde; inclusa nella shell precache.
+- Rimossa la copia automatica persistente del catalogo. Il comando esplicito abilita la copia e le foto facoltative; il comando di rimozione revoca la scelta e cancella la copia. La cancellazione locale comprende preferenze del ricettario, timer, dati cucina e cache PWA. La shell tecnica resta disponibile per la navigazione finché il browser la conserva.
+- Lingua ricordata solo dopo scelta, preferiti dopo azione; stato cucina con scadenza a 30 giorni e timer eliminati dopo sette giorni. Nessuna risorsa fotografica dimostrativa viene precaricata al primo accesso.
+- Tommaso ha confermato come titolare sé stesso, persona fisica, e `info@oltrarnocollection.it` come recapito privacy. Identità e contatto sono nell'informativa IT/EN. Sono documentati scopo e base giuridica, memoria locale, destinatari, conservazione dichiarata dai fornitori, possibili trasferimenti e garanzie pubblicate. La verifica del rapporto contrattuale effettivo e quella sul dominio reale restano gate prima dell'attestazione conclusiva.
+- La prima CI della PR #7 (commit `3dc9a1f`) ha 49/52 test interattivi verdi e ha identificato un test che confrontava l'origine prima della navigazione e una regressione nella cache fotografica attivata dopo la visualizzazione. Entrambi corretti. Sul commit `19f6c50` i run 46629820325 (foundations, technical, Supabase locale) e 46629820285 (frontend e backend contract, inclusi test browser Chromium/WebKit e Pages con chiave sintetica) sono verdi. Il collaudo con profilo pulito sul dominio effettivo e il digest del build definitivo restano aperti.
+- Il run documentale 46630469934 sul commit `d5f1c08` ha rilevato una prova instabile: leggeva Cache Storage prima della conclusione asincrona del comando di cancellazione. Il candidato successivo attende la conferma visibile di cancellazione e disattiva il worker prima di svuotare la cache. La CI completa deve essere ripetuta; non considerare verde il commit `d5f1c08`.
+- Gate: CI completa e digest del candidato finale; browser pulito, cookie del dominio padre e rete reale; publisher dedicato, 27 bozze, verifica e pubblicazione; revisione indipendente, integrazione PR e Pages. Backup remoto cifrato e ripristino in F8; dispositivi fisici aperti. Nessun deploy o permesso Antonino.
+- Il run finale della PR #7 al commit `0a002ac` è verde: Foundations 46631143726 e Brace 46631143712, cinque job inclusi Chromium/WebKit e ripristino locale. L'accesso interattivo Supabase è stato rinviato dal proprietario; il progetto remoto conferma 0 utenti Auth e 0 ricette. La PR resta in bozza e main non cambia.
+- Candidato successivo: il workflow manuale fallisce prima dell'upload se l'API pubblica non espone esattamente 27 ricette distinte con IT originale ed EN revisionato. Il bundle Pages con la chiave pubblicabile reale del progetto dedicato esclude testi e foto illustrative. Prove isolate coprono esito positivo e cataloghi vuoti, parziali, duplicati o incompleti. Il confronto con le fonti private e la CI del nuovo commit restano da completare; vedere [candidato cumulativo](F7-RELEASE-CANDIDATE.md).
+- PR #8 in bozza verso main riunisce la catena #1–#7 senza merge. Il run frontend 46633932124 sul commit `23b1350` ha 52/52 test E2E verdi, ma il test HTTP pubblicato si è arrestato su un'immagine smontata durante una nuova navigazione alla privacy offline. La verifica privacy è stata spostata alla fine del percorso; la CI del candidato corretto resta necessaria.
+
+Vedi `docs/F7-PRIVACY.md` per inventario, fonti e prove.
+
+## F7 · Avanzamento editoriale del 1 dicembre 2026
+
+- PR #7 e PR cumulativa #8: CI sullo stesso head `9769e02` verde in entrambi i trigger (run 46634599160/46634599307 e 46634619053/46634619048; frontend, backend contract, foundations, technical e Supabase locale). Restano bozze, senza merge né deploy.
+- Identità editoriale dedicata: su autorizzazione di Tommaso l'invito Auth a `info@oltrarnocollection.it` è stato inviato nel solo progetto Ricettario. L'ID `49931877-ed98-48c1-a5c5-9e7c5ce1c481` ha `private.recipe_authors.enabled=true` e `can_publish=true`: il privilegio minimo previsto dallo schema per allegare originali a bozze e pubblicare. Nessun permesso ad Antonino. Invito ancora da accettare e nessuna sessione Auth editoriale disponibile al controllo.
+- Pacchetto privato F7: ZIP SHA-256 `d307e9967f2e858228ee78919523cc12ae709504535091fba0957572e706e889`, 27 fonti e slug distinti, 96.809 byte di originali, 27 hash corrispondenti, 308 ingredienti, 12 link, sette categorie, 27 EN revisionati coerenti con traduzioni e riconciliazione, zero foto. Due rese non numeriche restano non scalabili. Nessuna bozza ancora inviata; rispettare la RPC con la sessione dell'editor, senza SQL diretto o credenziali esposte.
+- Auth Site URL è tuttora `http://localhost:3000` e non ha redirect consentiti. Verificare la conferma dell'invito e predisporre un percorso editoriale sicuro prima dell'import. Il gate di catalogo, il controllo privacy sul dominio reale e l'approvazione GitHub Pages restano obbligatori; non pubblicare catalogo vuoto o demo.
+- Sul commit documentale `ca51695` il job backend contract del run 46660218905 si è fermato due volte prima dei test: il mirror Ubuntu `resolute` non ha consegnato i font richiesti da Playwright. L'altro trigger sullo stesso SHA ha superato il job. Il solo backend contract è stato fissato a `ubuntu-24.04` per eliminare questa dipendenza dal runner `latest`; la CI del commit correttivo deve chiudersi prima di attestare il candidato.
+
+## F7 · Beta con 27 ricette — 1 dicembre 2026
+
+- Tommaso ha autorizzato l'importazione e la pubblicazione delle 27 ricette, l'integrazione della PR cumulativa #8 e una beta GitHub Pages senza attendere le foto.
+- Pacchetto F7 privato verificato: 27 fonti e slug, 96.809 byte con hash individuali, 308 ingredienti, 12 link, 27 testi EN revisionati; due rese non numeriche restano non scalabili. Nessun originale o traduzione è stato aggiunto a GitHub.
+- Nel solo progetto Supabase Ricettario le 27 bozze sono state salvate e poi pubblicate tramite `public.save_recipe`, con chiavi di idempotenza distinte, 27 ricevute per fase e link risolti. La chiamata è stata effettuata dal connettore SQL amministrativo con contesto di ruolo `authenticated` e ID dell'editor già autorizzato; non equivale a un login interattivo dell'editor. Il database registra quell'ID come attore: questa modalità va dichiarata nel controllo editoriale e non usata come prova di una sessione Auth. Nessun grant o policy RLS è stato modificato.
+- Rilettura remota: 27 `published`, 54 testi IT/EN, 308 ingredienti, 12 link risolti, 27 originali privati e 27 revisioni pubblicate, zero fotografie. Identità editoriale ancora senza email confermata o primo login all'ultima verifica; collaudo Auth separato pendente.
+- Prima del deploy beta: Source GitHub Actions nelle impostazioni Pages, chiave pubblicabile nella variabile di repository, verifica dei cinque check sullo SHA finale, controllo del catalogo pubblico del workflow, digest `sw.js`, poi merge e dispatch manuale. Test del dominio reale, HTTPS, privacy e mobile dopo il rilascio. La beta non richiede fotografie.
+
+## F7 · Gate operativo beta
+
+- La chiave **pubblicabile** del solo progetto Ricettario è fissata nella workflow di Pages; non è richiesta una variabile di repository. Source GitHub Actions è stata confermata dal proprietario.
+- Il merge della PR #8 con titolo contenente `[release-beta]` avvia una sola pubblicazione su `main` del candidato sorgente `535e434aecc7fcaea63d6395b4eccce1884d55d0`, previa verifica di 27 ricette bilingui e digest del worker `2981b5f93c6f31c85cbb80b3015f16086df2522be1f0ab8f2c99b0a0a300103f`. Le successive modifiche a main non avviano altri deploy senza quel marcatore; resta disponibile il dispatch manuale per i rilasci futuri o rollback.
+- L'invito editoriale non è stato ricevuto dal proprietario. La pubblicazione delle ricette è registrata con contesto amministrativo e ID dell'editor abilitato, senza prova di login Auth: il primo accesso editoriale richiede verifica separata. Non modificare permessi o confermare l'email artificialmente.

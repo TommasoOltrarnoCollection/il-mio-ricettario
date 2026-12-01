@@ -1,0 +1,72 @@
+name: Foundations CI
+on:
+  pull_request:
+  push:
+    branches: [main, 'steve/f0-fondazioni', 'steve/f2-f4-f5-tecnico-20261130']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate project foundation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat CNAME)" = "ricette.oltrarnocollection.it"
+          test -s AGENTS.md
+          test -s docs/ROADMAP.md
+          for phase in F0 F1 F2 F3 F4 F5 F6 F7 F8; do
+            grep -q "| $phase |" docs/ROADMAP.md
+          done
+          echo "Foundation checks passed."
+  technical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test importer and author CLI syntax
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q tools tests
+          node --check tools/author_submit.mjs
+      - name: Test schema and RLS in disposable PostgreSQL
+        env:
+          PGPASSWORD: local-ci-only
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261201090537_revoke_rls_auto_enable_public_execute.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261201091529_recipe_core.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_security.sql
+  supabase-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 3.4.0
+      - name: Start disposable local Auth, Storage and Postgres
+        run: |
+          supabase init --force
+          rm -f supabase/config.jsonc
+          printf 'project_id = "il-mio-ricettario-ci"\n[db]\nmajor_version = 17\n' > supabase/config.toml
+          if ! CI= supabase start >"$RUNNER_TEMP/recipe-stack-start.log" 2>&1; then
+            echo "Disposable Supabase startup failed" >&2
+            exit 1
+          fi
+      - name: Exercise author identity and full local recovery
+        run: bash tests/local_restore.sh

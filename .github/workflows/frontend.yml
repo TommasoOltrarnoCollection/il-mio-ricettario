@@ -1,0 +1,52 @@
+name: Brace frontend checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - run: npm ci --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: node --test scripts/qa/release-catalog.test.mjs
+      - run: npm run build
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - run: npm run test:published
+      - run: BRACE_QA_BROWSER=webkit npm run test:published
+      - name: Verify the manual Pages package with a synthetic public key
+        env:
+          RECIPE_AUTHOR_ACCESS_TOKEN: F6_PRIVATE_CANARY
+          RECIPE_SERVICE_ROLE_KEY: F6_PRIVATE_CANARY
+        run: |
+          if node_modules/.bin/vite build --mode pages; then
+            echo "Pages build accepted a missing catalog" >&2
+            exit 1
+          fi
+          VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture npm run build:pages
+          node scripts/qa/check-pages.mjs
+          node scripts/qa/rollback.mjs
+  backend-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - run: npm ci --no-fund
+      - run: npx --no-install playwright install --with-deps chromium
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 3.4.0
+      - run: bash scripts/qa/local-stack.sh
