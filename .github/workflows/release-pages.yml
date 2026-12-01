@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Select the approved source
         env:
-          APP_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha || '535e434aecc7fcaea63d6395b4eccce1884d55d0' }}
+          APP_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha || '0f35fbf223e8c09bf18b0566f8ea36838e07f355' }}
         run: |
           [[ "$APP_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$APP_SHA" "$GITHUB_SHA"
@@ -41,7 +41,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://cmcsbartuhsbruzqccfx.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_BkJEupzqelSJQJqUgPoTzQ_2yofvpEn
-          EXPECTED: ${{ github.event_name == 'workflow_dispatch' && inputs.worker_sha256 || '2981b5f93c6f31c85cbb80b3015f16086df2522be1f0ab8f2c99b0a0a300103f' }}
+          EXPECTED: ${{ github.event_name == 'workflow_dispatch' && inputs.worker_sha256 || '95392e36dc3ce69bd719bb2808012aec1680e95eade39cb9668bbde579a2f1a4' }}
         run: |
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           node scripts/qa/release-catalog.mjs
