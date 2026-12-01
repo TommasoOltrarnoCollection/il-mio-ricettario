@@ -42,14 +42,15 @@ const companion = {
   ...recipe, id: '22222222-2222-4333-8444-555555555555', slug: 'salsa-di-prova', created_at: '2026-01-02', recipe_photos: [], recipe_links: [],
   recipe_texts: recipe.recipe_texts.map(text => ({...text, title: text.locale === 'it' ? 'Salsa di prova' : 'Test sauce'})),
 };
+const approved = {
+  ...recipe, id: '33333333-2222-4333-8444-555555555555', slug: 'carbonara', created_at: '2026-01-03', recipe_photos: [], recipe_links: [],
+  recipe_texts: recipe.recipe_texts.map(text => ({...text, title: 'Carbonara'})),
+};
 
 const work = await mkdtemp(join(tmpdir(), 'brace-published-'));
 const dist = join(work, 'dist');
 const seen = [];
 let catalogMode = 'published';
-let unreadableCover = false;
-const photoPath = '/storage/v1/object/authenticated/recipe-photos/fixtures/pane.png';
-const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4tqAciBggFAA7dgg1wlwTswAAAABJRU5ErkJggg==', 'base64');
 const api = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -68,9 +69,7 @@ const api = createServer((req, res) => {
       return;
     }
     res.writeHead(200, {'Content-Type': 'application/json'})
-      .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion]));
-  } else if ([photoPath, photoPath.replace('pane.png', 'passo.png')].includes(url.pathname)) {
-    res.writeHead(200, {'Content-Type': 'image/png'}).end(unreadableCover && url.pathname === photoPath ? Buffer.alloc(8) : photo);
+      .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion, approved]));
   } else {
     res.writeHead(404).end();
   }
@@ -100,11 +99,16 @@ try {
   page.setDefaultNavigationTimeout(90_000);
   const brace = expect.configure({timeout: 60_000});
   const heading = page.getByRole('heading', {level: 1});
-  async function checkPhoto() {
-    const image = page.locator('img[src^="blob:"]').first();
+  async function checkApprovedPhoto() {
+    const image = page.locator('.recipe-hero img[src*="/assets/approved/carbonara-"]');
     await brace(image).toBeVisible();
     await image.evaluate(element => element.decode());
     assert.ok(await image.evaluate(element => element.naturalWidth > 0));
+    await brace(image).toHaveAttribute('srcset', /carbonara-.*-thumb\.webp 480w/);
+  }
+  async function checkUnapprovedPhoto() {
+    // Both fixture recipes contain uploaded Storage rows. The release manifest does not approve them.
+    await brace(page.locator('.recipe-hero img')).toHaveCount(0);
   }
 
   const target = stackURL ? 'local-antonino-test' : id;
@@ -119,26 +123,28 @@ try {
   assert.deepEqual(await context.cookies(), []);
   await brace(heading).toHaveText(title);
   await brace(page.getByText(stackURL ? '1 pz' : '350 g', {exact: true})).toBeVisible();
-  await checkPhoto();
+  await checkUnapprovedPhoto();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, {timeout: 60_000});
   if (!stackURL) {
-    assert.ok(seen.some(request => request.path === photoPath));
+    assert.ok(!seen.some(request => request.path.startsWith('/storage/v1/object/')));
     await brace(page.getByText('Si può usare la semola.', {exact: true})).toBeVisible();
     await brace(page.getByText('Impasto citato', {exact: true})).toHaveAttribute('lang', 'it');
     await brace(page.getByText('Impasto citato', {exact: true}).locator('xpath=ancestor::a')).toHaveCount(0);
-    await page.getByRole('img', {name:'Impasto steso'}).scrollIntoViewIfNeeded();
-    await brace(page.locator('img[alt="Impasto steso"]')).toHaveAttribute('src', /^blob:/);
-    await brace(page.getByText('Immagine generata', {exact:true})).toBeVisible();
     const linked = page.getByRole('link', {name:/Salsa di prova/});
     await brace(linked).toHaveAttribute('href', '#recipe/salsa-di-prova');
     await linked.click();
     await brace(heading).toHaveText('Salsa di prova');
     await page.goBack();
     await brace(heading).toHaveText(title);
-    await checkPhoto();
+    await checkUnapprovedPhoto();
+    await page.goto(appURL + '/#recipe/' + approved.id);
+    await brace(heading).toHaveText('Carbonara');
+    await checkApprovedPhoto();
+    await page.goto(appURL + '/#recipe/' + target);
+    await brace(heading).toHaveText(title);
   }
   assert.ok(publicRequests.some(request => new URL(request.url()).pathname === '/rest/v1/recipes'));
-  assert.ok(publicRequests.some(request => new URL(request.url()).pathname.startsWith('/storage/v1/object/authenticated/recipe-photos/')));
+  assert.ok(!publicRequests.some(request => new URL(request.url()).pathname.startsWith('/storage/v1/object/')));
   for (const request of publicRequests) {
     assert.equal(request.method(), 'GET');
     assert.equal((await request.allHeaders()).apikey, key);
@@ -148,27 +154,29 @@ try {
     await page.goto(appURL + '/#recipe/local-imported-source');
     await brace(heading).toHaveText('Pagina non trovata');
     await page.goto(appURL + '/#recipe/' + target);
-    await checkPhoto();
+    await checkUnapprovedPhoto();
   }
 
   await page.getByRole('button', {name:'App e uso offline'}).click();
   await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
   await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('ricettario.public.v1:')));
-  await page.waitForFunction(async () => (await (await caches.open('ricettario.public-photos.v1')).keys()).length > 0);
+  await page.waitForFunction(async () => (await (await caches.open('ricettario.approved-photos.v1')).keys()).length > 0);
   await page.getByRole('button', {name:'Chiudi', exact:true}).click();
 
   await context.setOffline(true);
   await page.reload({waitUntil: 'domcontentloaded'});
   await brace(heading).toHaveText(title);
   await brace(page.getByText('Stai consultando la copia salvata sul dispositivo.')).toBeVisible();
-  await checkPhoto();
+  await checkUnapprovedPhoto();
   await page.getByRole('button', {name: 'Switch to English'}).click();
   await brace(heading).toHaveText(stackURL ? 'Local test' : 'Rosemary focaccia');
   if (!stackURL) {
     await brace(page.getByText('Semolina can also be used.', {exact:true})).toBeVisible();
-    await page.getByRole('img', {name:'Rolled dough'}).scrollIntoViewIfNeeded();
-    await brace(page.locator('img[alt="Rolled dough"]')).toHaveAttribute('src', /^blob:/);
-    await brace(page.getByText('Generated image', {exact:true})).toBeVisible();
+    await page.goto(appURL + '/#recipe/' + approved.id);
+    await brace(heading).toHaveText('Carbonara');
+    await checkApprovedPhoto();
+    await page.goto(appURL + '/#recipe/' + target);
+    await brace(heading).toHaveText('Rosemary focaccia');
   }
   await page.getByRole('link', {name: 'Kitchen mode'}).click();
   await brace(page.getByText(stackURL ? 'Slice and serve the tomato.' : 'Knead the flour.', {exact: true})).toBeVisible();
@@ -189,16 +197,7 @@ try {
     catalogMode = 'published';
     await page.getByRole('button', {name: 'Retry'}).click();
     await brace(heading).toHaveText('Rosemary focaccia');
-    unreadableCover = true;
-    await page.goto(appURL + '/#recipe/' + target);
-    await brace(page.getByText('Photo unavailable', {exact:true})).toBeVisible();
-    await brace(heading).toHaveText('Rosemary focaccia');
-    await context.setOffline(true);
-    unreadableCover = false;
-    await context.setOffline(false);
-    const cover = page.locator('.recipe-hero img');
-    await brace(cover).toBeVisible();
-    await cover.evaluate(element => element.decode());
+    await checkUnapprovedPhoto();
   }
   await context.setOffline(true);
   await page.goto(appURL + '/#privacy');
@@ -206,7 +205,7 @@ try {
   await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
   assert.deepEqual(await context.cookies(), []);
   assert.deepEqual([...requestedOrigins].sort(), [...new Set([new URL(appURL).origin, apiURL])].sort());
-  console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);
+  console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog, approved-photo gate, offline deep link and English kitchen.`);
 
 } finally {
   await browser?.close();
