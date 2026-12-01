@@ -20,6 +20,8 @@ export interface Ingredient {
   amount: number | null
   unit: Localized
   scalable: boolean
+  eggCount?: number
+  eggKind?: 'whole' | 'yolk'
 }
 export interface IngredientGroup { title: Localized; items: Ingredient[] }
 export interface Step { title: Localized; text: Localized; timer: number }
@@ -40,6 +42,7 @@ export interface Recipe extends RecipePhoto {
   additionalPhotos?: RecipePhoto[]
   minutes: number | null
   servings: number | null
+  moldDiameterCm?: number
   yieldLabel: Localized
   level: Localized
   nutrition: Nutrition | null
@@ -71,7 +74,19 @@ export function formatIngredientQuantity(item: Ingredient, base: number | null, 
   const quantity = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.amount * target / base : item.amount
   const precision = quantity > 0 && quantity < 0.0001
     ? {maximumSignificantDigits: 3}
-    : {maximumFractionDigits: 4}
+    : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
   const number = new Intl.NumberFormat(lang, precision).format(quantity)
-  return [number, item.unit[lang]].filter(Boolean).join(' ')
+  const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
+  if (item.eggCount === undefined || base === null || target === null) return measured
+  const count = item.scalable ? item.eggCount * target / base : item.eggCount
+  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return measured
+  const whole = item.eggKind === 'whole'
+  const label = lang === 'it' ? (whole ? (count === 1 ? 'uovo' : 'uova') : (count === 1 ? 'tuorlo' : 'tuorli'))
+    : (whole ? (count === 1 ? 'egg' : 'eggs') : (count === 1 ? 'egg yolk' : 'egg yolks'))
+  return `${measured} (${count} ${label})`
+}
+
+export function scaledMoldServings(recipe: Recipe, diameter: number): number | null {
+  return recipe.moldDiameterCm && recipe.servings !== null
+    ? recipe.servings * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
 }

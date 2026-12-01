@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { loadPublished, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
-import { formatIngredientQuantity, searchRecipes } from './model'
+import { formatIngredientQuantity, scaledMoldServings, searchRecipes } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
@@ -153,6 +153,27 @@ describe('Brace catalog', () => {
     const item = mapPublishedRow({...source, recipe_ingredients:[eggs]})!.ingredients[0].items[0]
     expect(formatIngredientQuantity(item, 4, 6, 'en')).toBe('2')
     expect(item.name).toEqual({it:'Uova', en:'Eggs'})
+  })
+  it('converts only matching translated egg counts to edible grams and shows integral counts', () => {
+    const source = published()
+    const eggs = {...source.recipe_ingredients[1], text_it:'Uova – 2', text_en:'Eggs – 2', quantity:null, unit:null, scalable:false}
+    const yolk = {...eggs, ordinal:3, text_it:'Tuorlo – 1', text_en:'Egg yolk – 1'}
+    const recipe = mapPublishedRow({...source, recipe_ingredients:[eggs,yolk]})!
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'it')).toBe('150 g (3 uova)')
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[1],4,6,'en')).toBe('25.5 g')
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[1],4,8,'it')).toBe('34 g (2 tuorli)')
+    const mismatch = {...eggs, text_en:'Eggs – 3'}
+    expect(mapPublishedRow({...source,recipe_ingredients:[mismatch]})?.ingredients[0].items[0].name.it).toBe('Uova – 2')
+  })
+  it('scales a declared round pan by area and keeps ambiguous mold sizes unscaled', () => {
+    const source = published()
+    source.info_raw += '\n|Stampo|22 cm|'
+    const recipe = mapPublishedRow(source)!
+    expect(recipe.moldDiameterCm).toBe(22)
+    expect(scaledMoldServings(recipe, 33)).toBe(9)
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,scaledMoldServings(recipe,33),'it')).toBe('787,5 g')
+    source.recipe_texts[0].sections = [{level:2,heading:'PREPARAZIONE',raw:'## PREPARAZIONE\nStampo a cerniera da 28 cm di diametro.'}]
+    expect(mapPublishedRow(source)?.moldDiameterCm).toBeUndefined()
   })
   it('keeps a conflicting nutrient unit in its source table without relabelling it', () => {
     const source = published()

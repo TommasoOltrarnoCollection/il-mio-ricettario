@@ -41,13 +41,14 @@ function validTimer(value: unknown): value is Timer {
 export type Snapshot = {
   favorites: string[];
   portions: Map<string, number>;
+  molds: Map<string, number>;
   steps: Map<string, number>;
   checked: Set<string>;
   timers: Timer[];
 };
 
 function buildSnapshot(entries: Map<string, unknown>): Snapshot {
-  const result: Snapshot = { favorites: [], portions: new Map(), steps: new Map(), checked: new Set(), timers: [] };
+  const result: Snapshot = { favorites: [], portions: new Map(), molds: new Map(), steps: new Map(), checked: new Set(), timers: [] };
   for (const [key, value] of entries) {
     let parts: string[];
     try { parts = key.slice(namespace.length).split('/').map(decodeURIComponent); } catch { continue; }
@@ -58,6 +59,7 @@ function buildSnapshot(entries: Map<string, unknown>): Snapshot {
     const currentValue = saved ? saved.value : value;
     if (kind === 'favorite' && value === true) result.favorites.push(id);
     if (kind === 'portion' && integer(currentValue) && currentValue > 0) result.portions.set(id, currentValue);
+    if (kind === 'mold' && integer(currentValue) && currentValue >= 10 && currentValue <= 50) result.molds.set(id, currentValue);
     if (kind === 'step' && integer(currentValue) && currentValue >= 1) result.steps.set(id, currentValue);
     if (kind === 'ingredient' && parts.length === 3 && currentValue === true) result.checked.add(key);
     if (kind === 'timer' && validTimer(value) && value.id === id) result.timers.push(value);
@@ -101,7 +103,7 @@ export class CookbookStore {
           const value: unknown = JSON.parse(this.storage.getItem(key) ?? 'null');
           const kind = key.slice(namespace.length).split('/')[0];
           const saved = value && typeof value === 'object' && 'savedAt' in value ? (value as {savedAt: unknown}).savedAt : null;
-          const expiredKitchen = ['portion', 'step', 'ingredient'].includes(kind) && (!integer(saved) || Date.now() - saved > kitchenLifetime);
+          const expiredKitchen = ['portion', 'mold', 'step', 'ingredient'].includes(kind) && (!integer(saved) || Date.now() - saved > kitchenLifetime);
           const expiredTimer = kind === 'timer' && validTimer(value) && Date.now() - value.createdAt > timerLifetime;
           if (expiredKitchen || expiredTimer) { this.storage.removeItem(key); continue; }
           entries.set(key, value);
@@ -120,7 +122,7 @@ export class CookbookStore {
   };
   private write(key: string, value: unknown) {
     const kind = key.slice(namespace.length).split('/')[0];
-    const stored = value !== null && ['portion', 'step', 'ingredient'].includes(kind) ? {value, savedAt: Date.now()} : value;
+    const stored = value !== null && ['portion', 'mold', 'step', 'ingredient'].includes(kind) ? {value, savedAt: Date.now()} : value;
     if (stored === null) this.entries.delete(key); else this.entries.set(key, stored);
     try {
       if (value === null) this.storage?.removeItem(key);
@@ -135,6 +137,9 @@ export class CookbookStore {
   };
   setPortions = (id: string, value: number | null) => {
     if (value === null || (integer(value) && value >= 1)) this.write(makeKey('portion', id), value);
+  };
+  setMoldDiameter = (id: string, value: number | null) => {
+    if (value === null || (integer(value) && value >= 10 && value <= 50)) this.write(makeKey('mold', id), value);
   };
   setStep = (id: string, step: number) => {
     if (!integer(step) || step < 1 || this.current.steps.get(id) === step) return;
