@@ -45,6 +45,18 @@ describe('cookbook preferences', () => {
     expect(new CookbookStore(storage).getSnapshot().portions.has('pasta')).toBe(false);
     expect(storage.getItem('other-app')).toBe('untouched');
   });
+  it('stores pan diameter independently of ordinary servings and restores the original size', () => {
+    const storage = memoryStorage();
+    const store = new CookbookStore(storage);
+    store.setMoldDiameter('cake', 24);
+    store.setMoldDiameter('cake', 51);
+    store.setPortions('cake', 6);
+    const reopened = new CookbookStore(storage);
+    expect(reopened.getSnapshot().molds.get('cake')).toBe(24);
+    expect(reopened.getSnapshot().portions.get('cake')).toBe(6);
+    reopened.setMoldDiameter('cake', null);
+    expect(new CookbookStore(storage).getSnapshot().molds.has('cake')).toBe(false);
+  });
 });
 
 describe('timers', () => {
