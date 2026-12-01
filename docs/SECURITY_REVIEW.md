@@ -1,6 +1,6 @@
 # Backend security review — 30 November 2026
 
-Scope: candidate migration `202611300001_recipe_core.sql`, author CLI, Storage,
+Scope: candidate migration `20261201091529_recipe_core.sql`, author CLI, Storage,
 backup utilities. This is a source review plus disposable PostgreSQL/Supabase
 tests, not a penetration test of the hosted project.
 
