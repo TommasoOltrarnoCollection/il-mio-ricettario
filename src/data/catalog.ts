@@ -1,5 +1,4 @@
 import { parsePublicConfig, type PublicConfig } from './config'
-import { demoRecipes } from './demo'
 import type { Recipe } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
@@ -30,6 +29,17 @@ class ResponseError extends Error {
 
 function browserStorage(): Storage | undefined {
   try { return globalThis.localStorage } catch { return undefined }
+}
+export const offlineChoiceKey = 'ricettario.offline.v1'
+export function offlineSelected(storage: Pick<Storage, 'getItem'> | undefined = browserStorage()): boolean {
+  try { return storage?.getItem(offlineChoiceKey) === 'enabled' } catch { return false }
+}
+export async function removeOfflineCopy(config: PublicConfig | null = publicConfig(), storage: Pick<Storage, 'removeItem'> | undefined = browserStorage()) {
+  try {
+    storage?.removeItem(offlineChoiceKey)
+    if (config) storage?.removeItem('ricettario.public.v1:' + config.url)
+  } catch { /* The browser may block storage. */ }
+  try { await caches.delete(photoCacheName) } catch { /* Optional photo cache. */ }
 }
 
 type SnapshotStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -97,6 +107,7 @@ async function prunePhotos(config: PublicConfig, recipes: Recipe[]): Promise<voi
 export async function loadPublished(config: PublicConfig, signal?: AbortSignal, request: typeof fetch = fetch,
   storage: SnapshotStorage | undefined = browserStorage()): Promise<Catalog> {
   const snapshotKey = 'ricettario.public.v1:' + config.url
+  if (!offlineSelected(storage)) try { storage?.removeItem(snapshotKey) } catch { /* Optional storage. */ }
   const records: unknown[] = []
   let cursor = ''
   try {
@@ -123,7 +134,7 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
     checkCancelled(signal)
     let offlineAvailable = false
     try {
-      if (storage) {
+      if (storage && offlineSelected(storage)) {
         storage.setItem(snapshotKey, JSON.stringify(records))
         offlineAvailable = true
       }
@@ -132,7 +143,7 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
       try { storage?.removeItem(snapshotKey) } catch { /* Storage is inaccessible. */ }
     }
     const recipes = unpack(records)
-    await prunePhotos(config, recipes)
+    if (offlineSelected(storage)) await prunePhotos(config, recipes)
     return {recipes, source:'published', offlineAvailable}
   } catch (error) {
     checkCancelled(signal)
@@ -143,6 +154,7 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
       throw error
     }
     try {
+      if (!offlineSelected(storage)) throw error
       const saved = storage?.getItem(snapshotKey)
       const value: unknown = saved ? JSON.parse(saved) : null
       if (Array.isArray(value)) return {recipes:unpack(value), source:'offline', offlineAvailable:true}
@@ -153,7 +165,10 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
 
 export async function loadCatalog(signal?: AbortSignal): Promise<Catalog> {
   const config = publicConfig()
-  return config ? loadPublished(config, signal) : {recipes: demoRecipes, source:'demo', offlineAvailable:true}
+  if (config) return loadPublished(config, signal)
+  if (import.meta.env.MODE === 'pages') throw new Error('Public catalog configuration required')
+  const {demoRecipes} = await import('./demo')
+  return {recipes: demoRecipes, source:'demo', offlineAvailable:true}
 }
 
 export async function readPhoto(config: PublicConfig, path: string, revision: number, signal: AbortSignal, request: typeof fetch = fetch): Promise<Blob> {
@@ -161,7 +176,7 @@ export async function readPhoto(config: PublicConfig, path: string, revision: nu
   const url = new URL(photoPrefix + path, config.url)
   const key = photoKey(config.url, path, revision)
   let cache: Cache | undefined
-  try { cache = await globalThis.caches?.open(photoCacheName) } catch { /* Optional storage. */ }
+  if (offlineSelected()) try { cache = await globalThis.caches?.open(photoCacheName) } catch { /* Optional storage. */ }
   try {
     return await boundedRead(signal, async readSignal => {
       const response = await request(url, {method:'GET', credentials:'omit', redirect:'error', cache:'no-store', headers:headers(config), signal:readSignal})

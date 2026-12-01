@@ -42,6 +42,7 @@ jobs:
           EXPECTED: ${{ inputs.worker_sha256 }}
         run: |
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          node scripts/qa/release-catalog.mjs
           npm run build:pages
           node scripts/qa/check-pages.mjs
           printf '%s  dist/sw.js\n' "$EXPECTED" | sha256sum --check

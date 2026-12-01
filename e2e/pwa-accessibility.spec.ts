@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const routes = ['home', 'archive', 'categories', 'search', 'recipe/pasta', 'kitchen/pasta/1', 'favorites', 'timers'];
+const routes = ['home', 'archive', 'categories', 'search', 'recipe/pasta', 'kitchen/pasta/1', 'favorites', 'timers', 'privacy'];
 
 for (const language of ['it', 'en']) {
   test(`WCAG A/AA and responsive layouts (${language})`, async ({ page }) => {
@@ -23,7 +23,8 @@ for (const language of ['it', 'en']) {
 test('production worker retains recipes, search, checklists and photos after an offline reload', async ({page, context}) => {
   await page.goto('./');
   await page.getByRole('button', {name:'App e uso offline'}).click();
-  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Pronto per l’uso offline');
+  await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
+  await expect(page.getByRole('dialog').getByRole('status').first()).toHaveText('Catalogo disponibile offline');
   await page.getByRole('button', {name:'Chiudi',exact:true}).click();
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await page.goto('./#recipe/pasta');

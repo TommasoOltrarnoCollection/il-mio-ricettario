@@ -12,7 +12,8 @@ async function filesIn(directory) {
   return nested.flat();
 }
 const template = await readFile('scripts/worker-template.js', 'utf8');
-const files = (await filesIn(dist)).filter(path => relative(dist, path) !== 'sw.js').sort();
+// Decorative demo photographs are optional; do not copy them into the device cache on first visit.
+const files = (await filesIn(dist)).filter(path => relative(dist, path) !== 'sw.js' && !/\.webp$/i.test(path)).sort();
 const hash = createHash('sha256').update(template);
 const urls = [];
 for (const path of files) {

@@ -110,10 +110,13 @@ try {
   const target = stackURL ? 'local-antonino-test' : id;
   const title = stackURL ? 'Prova locale' : 'Schiacciata al rosmarino';
   const publicRequests = [];
+  const requestedOrigins = new Set();
   page.on('request', request => {
+    requestedOrigins.add(new URL(request.url()).origin);
     if (new URL(request.url()).origin === apiURL) publicRequests.push(request);
   });
   await page.goto(appURL + '/#recipe/' + target, {waitUntil: 'domcontentloaded'});
+  assert.deepEqual(await context.cookies(), []);
   await brace(heading).toHaveText(title);
   await brace(page.getByText(stackURL ? '1 pz' : '350 g', {exact: true})).toBeVisible();
   await checkPhoto();
@@ -147,6 +150,12 @@ try {
     await page.goto(appURL + '/#recipe/' + target);
     await checkPhoto();
   }
+
+  await page.getByRole('button', {name:'App e uso offline'}).click();
+  await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
+  await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('ricettario.public.v1:')));
+  await page.waitForFunction(async () => (await (await caches.open('ricettario.public-photos.v1')).keys()).length > 0);
+  await page.getByRole('button', {name:'Chiudi', exact:true}).click();
 
   await context.setOffline(true);
   await page.reload({waitUntil: 'domcontentloaded'});
@@ -191,6 +200,12 @@ try {
     await brace(cover).toBeVisible();
     await cover.evaluate(element => element.decode());
   }
+  await context.setOffline(true);
+  await page.goto(appURL + '/#privacy');
+  await brace(page.getByRole('heading', {name:'Privacy and cookies'})).toBeVisible();
+  await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
+  assert.deepEqual(await context.cookies(), []);
+  assert.deepEqual([...requestedOrigins].sort(), [...new Set([new URL(appURL).origin, apiURL])].sort());
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);
 
 } finally {

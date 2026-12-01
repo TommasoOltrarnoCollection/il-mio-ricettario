@@ -2,6 +2,11 @@
 
 ## Free-plan and prerequisites
 
+Decision of 1 December 2026: Tommaso deferred the encrypted hosted backup and
+restore proof to F8 and accepted that residual risk for F7. The local recovery
+test remains evidence for the code, not a hosted backup. The pre-release backup
+steps below are retained for F8; do not silently mark them complete for F7.
+
 Supabase Free currently lists 500 MB database, 1 GB file Storage, 50,000
 monthly active users, 5 GB uncached plus 5 GB cached egress and two active
 Free projects; low-activity projects can pause. Limits are organization-wide
@@ -98,7 +103,8 @@ public repository or use a service-role key in the author client.
 - [ ] Independent backend security review and hosted RLS/grant/bucket diff
   accepted; recovery gaps explicitly accepted or resolved.
 - [ ] Quotas and 0 € budget checked in dashboard; independent encrypted backup
-  verified and off-host; restoration rehearsal recorded.
+  verified and off-host; restoration rehearsal recorded. The backup portion is
+  explicitly deferred to F8 by the owner; record the remaining risk at release.
 - [ ] SQL approval, application and postflight recorded; Antonino's real role
   assigned only after separate authorization and least-privilege test.
 - [ ] 27 drafts reconciled from private source, translations/links/photos
@@ -133,7 +139,12 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    HTTPS or loopback. Keep the approved SHA, public build configuration, worker
    digest and exact contents of `dist/` in the operator's release record for
    this release and the previous one. The worker digest covers its packaged
-   file list and their bytes. The domain file is checked separately.
+   file list and their bytes. The domain file is checked separately. The Pages
+   build excludes demonstration recipes and photos. The manual release workflow
+   rejects an empty or partial public catalog: it requires exactly 27 distinct
+   published records with original IT and reviewed EN text before uploading an
+   artifact. Match the private F7 source inventory separately; a public count
+   alone cannot prove source identity or content correctness.
 3. **Separate merge from publication.** With explicit authorization, switch
    Settings → Pages → Source to GitHub Actions **before merging into main**,
    keep the approved custom domain, enforce HTTPS, and protect the

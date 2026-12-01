@@ -31,8 +31,11 @@ self.addEventListener('fetch', event => {
   url.search = '';
   url.hash = '';
   const isEntry = request.mode === 'navigate' && (url.href === entry || url.href === scope);
-  if (!isEntry && !assets.has(url.href)) return;
+  if (!isEntry && !assets.has(url.href) && !url.pathname.endsWith('.webp')) return;
   event.respondWith((async () => {
+    if (url.pathname.endsWith('.webp')) {
+      return (await caches.match(url.href, {cacheName:'ricettario.demo-photos.v1'})) || fetch(request);
+    }
     const cache = await caches.open(name);
     return (await cache.match(isEntry ? entry : url.href)) || fetch(request);
   })());
