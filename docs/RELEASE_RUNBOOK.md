@@ -183,3 +183,7 @@ The two CI workflows run tests on PRs. The release workflow has only a manual
 dispatch trigger and requires main. Source switching, a merge, workflow
 dispatch and review of the production environment belong to F7.
 [GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+## Eccezione operativa autorizzata per la prima beta (1 dicembre 2026)
+
+Tommaso ha autorizzato merge e pubblicazione. Il catalogo è già stato importato con la RPC sotto contesto amministrativo dell'editor; l'invito Auth non è stato ricevuto e non è attestato alcun login interattivo. La chiave pubblicabile (non segreta) è nel workflow, senza variabile di repository. Il primo merge della PR #8 usa il titolo `[release-beta]` per avviare il job Pages con SHA sorgente e digest del worker fissati nella workflow. Il gate prima dell'upload continua a verificare il catalogo 27/27 e il digest. Push successivi senza il marcatore non fanno deploy; il dispatch manuale con SHA e digest rimane disponibile. Il backup remoto e il ripristino sono rinviati a F8 per decisione del proprietario. Registrare run, dominio e controlli dopo il deploy; la sessione editoriale Auth rimane un controllo distinto.
