@@ -34,6 +34,7 @@ Il sito serve asset statici da GitHub Pages e catalogo anonimo da Supabase; i so
 
 1. Titolare confermato dal proprietario il 01/12/2026: Tommaso Pratesi, persona fisica; recapito pubblico `info@oltrarnocollection.it`. La pagina contiene questi dati, senza attribuzione a una società.
 2. Fonti pubbliche: Supabase Free indica un giorno di disponibilità dei log API/database; GitHub indica criteri di conservazione, ma non una durata specifica dei log IP di Pages. Supabase e GitHub dichiarano SCC per trasferimenti pertinenti. Verificare i termini applicabili al rapporto effettivo, i ruoli e i subfornitori prima dell'attestazione conclusiva; nessuna garanzia contrattuale viene qui presunta oltre quanto pubblicato.
+   L'informativa distingue visitatori, richieste al recapito privacy e identità editoriali autorizzate. Verificare il fornitore effettivo della casella email prima dell'attestazione conclusiva.
 3. Profilo pulito: cookie, localStorage, Cache Storage, service worker, rete, attivazione, revoca, cancellazione e accessibilità IT/EN. Ripetere dopo pubblicazione su dominio effettivo, includendo cookie `.oltrarnocollection.it`.
 4. Solo se non emergono strumenti facoltativi prima della scelta: niente banner generale. Altrimenti disabilitare lo strumento o adottare consenso preventivo libero, granulare e revocabile.
 
