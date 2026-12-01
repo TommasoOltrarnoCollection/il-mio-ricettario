@@ -74,3 +74,9 @@ Restano ai gate F6 e F7 il collaudo assistivo su dispositivi fisici, la revision
 ## F6 · Revisione indipendente del candidato cumulativo
 
 Riferimenti F0 `a5ef387`, F2/F4/F5 `501371f`, F3 `ae72f13`. Il [verbale F6](F6-REVISIONE.md) documenta il confronto con i requisiti approvati, le correzioni, i collaudi e le verifiche di competenza del proprietario. La PR di revisione associa il commit consegnato a entrambe le suite CI. Il gate F7 richiede l’approvazione sullo SHA verificato.
+
+## F7 · Checkpoint remoto del 1 dicembre 2026
+
+Il proprietario ha autorizzato il rilascio, rinviando il backup cifrato del vero progetto remoto e la sua prova di ripristino a F8. Il progetto dedicato `cmcsbartuhsbruzqccfx` aveva zero migrazioni applicative, tabelle pubbliche, utenti e bucket prima dell'intervento. La revoca di `EXECUTE` a `PUBLIC`, `anon` e `authenticated` su `public.rls_auto_enable()` è stata applicata con la migrazione remota `20261201090537`; `ensure_rls` è rimasto attivo, ha abilitato la RLS su una tabella di prova poi rimossa, e gli advisor non riportano più gli avvisi della funzione. La migrazione di schema con SHA-256 `dce8e62c8a29d45a1a548d6b842914fa17419b57b252b9c9f5153dd54b5eea1e` è stata applicata una sola volta come versione remota `20261201091529`. Le nove tabelle applicative hanno RLS attiva; il bucket privato richiede controllo finale. Nessuna ricetta, foto, identità editoriale, merge o deploy al momento di questo checkpoint.
+
+I nomi dei file di migrazione sono stati allineati alle versioni registrate da Supabase. Il file di sicurezza è condizionale per gli stack locali che non installano l'event trigger opzionale. L'importazione richiede ancora una sessione operatore autenticata con ruolo publisher dedicato; non assegnare permessi ad Antonino. F8 conserva il backup cifrato remoto e il ripristino isolato; il collaudo sui dispositivi fisici resta aperto. Brace rimane invariato.

@@ -48,7 +48,8 @@ jobs:
           PGPASSWORD: local-ci-only
         run: |
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_bootstrap.sql
-          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/202611300001_recipe_core.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261201090537_revoke_rls_auto_enable_public_execute.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261201091529_recipe_core.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_security.sql
   supabase-local:
     runs-on: ubuntu-latest
