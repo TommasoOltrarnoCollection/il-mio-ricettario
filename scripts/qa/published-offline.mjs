@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, devices, expect, webkit } from '@playwright/test';
 import { build, preview } from 'vite';
+import approvedManifest from '../../src/data/approved-photos.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const stackURL = process.env.BRACE_LOCAL_API;
@@ -160,7 +161,12 @@ try {
   await page.getByRole('button', {name:'App e uso offline'}).click();
   await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
   await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('ricettario.public.v1:')));
-  await page.waitForFunction(async () => (await (await caches.open('ricettario.approved-photos.v1')).keys()).length > 0);
+  await page.waitForFunction(async version => {
+    const cache = await caches.open('ricettario.approved-photos.v1');
+    const base = `./assets/approved/carbonara-${version}`;
+    return !!(await cache.match(new URL(`${base}.webp`, location.href))) &&
+      !!(await cache.match(new URL(`${base}-thumb.webp`, location.href)));
+  }, approvedManifest.carbonara.sourceSha256.slice(0, 8));
   await page.getByRole('button', {name:'Chiudi', exact:true}).click();
 
   await context.setOffline(true);
