@@ -28,8 +28,9 @@ function published(id = 'a') {
     recipe_photos:[{ordinal:0, object_path:'author/prova.webp', alt_it:'Una pagnotta', alt_en:'A loaf', provenance:'real'}],
   }
 }
-const memory = () => {
+const memory = (offline = true) => {
   const values = new Map<string,string>()
+  if (offline) values.set('ricettario.offline.v1', 'enabled')
   return {getItem:(k: string) => values.get(k) ?? null, setItem:(k:string,v:string) => {values.set(k,v)}, removeItem:(k:string)=>{values.delete(k)}}
 }
 
@@ -179,6 +180,16 @@ it('tracks persistence availability without breaking an online read when storage
   expect((await loadPublished(config, undefined, request, storage)).offlineAvailable).toBe(false)
 })
 
+it('does not save or use a catalogue offline before an explicit choice', async () => {
+  const storage = memory(false)
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))
+  expect((await loadPublished(config, undefined, request, storage)).offlineAvailable).toBe(false)
+  await expect(loadPublished(config, undefined, vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline')), storage)).rejects.toThrow()
+  storage.setItem('ricettario.offline.v1', 'enabled')
+  const selected = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))
+  expect((await loadPublished(config, undefined, selected, storage)).offlineAvailable).toBe(true)
+})
+
 it('handles a stalled request using a previous publication and keeps caller cancellation distinct', async () => {
   const storage = memory()
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()])).mockResolvedValueOnce(Response.json([]))
@@ -199,6 +210,7 @@ it('handles a stalled request using a previous publication and keeps caller canc
 })
 
 it('rechecks photo access, uses the cached revision on disconnection and purges removed publications', async () => {
+  vi.stubGlobal('localStorage', memory())
   const responses = new Map<string, Response>()
   const cache = {
     put: async (key: string, value: Response) => { responses.set(key, value) },

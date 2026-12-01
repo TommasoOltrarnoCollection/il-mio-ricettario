@@ -25,6 +25,8 @@ export function toggleTimer(timer: Timer, now: number): Timer {
 }
 
 const namespace = 'ricettario.brace.v1.';
+const kitchenLifetime = 30 * 24 * 60 * 60 * 1000;
+const timerLifetime = 7 * 24 * 60 * 60 * 1000;
 const makeKey = (kind: string, ...identifiers: string[]) => namespace + [kind, ...identifiers.map(encodeURIComponent)].join('/');
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
 function validTimer(value: unknown): value is Timer {
@@ -51,10 +53,13 @@ function buildSnapshot(entries: Map<string, unknown>): Snapshot {
     try { parts = key.slice(namespace.length).split('/').map(decodeURIComponent); } catch { continue; }
     const [kind, id] = parts;
     if (!id) continue;
+    const saved = value && typeof value === 'object' && 'savedAt' in value && 'value' in value
+      ? value as {savedAt: number; value: unknown} : null;
+    const currentValue = saved ? saved.value : value;
     if (kind === 'favorite' && value === true) result.favorites.push(id);
-    if (kind === 'portion' && integer(value) && value > 0) result.portions.set(id, value);
-    if (kind === 'step' && integer(value) && value >= 1) result.steps.set(id, value);
-    if (kind === 'ingredient' && parts.length === 3 && value === true) result.checked.add(key);
+    if (kind === 'portion' && integer(currentValue) && currentValue > 0) result.portions.set(id, currentValue);
+    if (kind === 'step' && integer(currentValue) && currentValue >= 1) result.steps.set(id, currentValue);
+    if (kind === 'ingredient' && parts.length === 3 && currentValue === true) result.checked.add(key);
     if (kind === 'timer' && validTimer(value) && value.id === id) result.timers.push(value);
   }
   result.timers.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
@@ -92,7 +97,15 @@ export class CookbookStore {
       for (let i = 0; i < this.storage.length; i++) {
         const key = this.storage.key(i);
         if (!key?.startsWith(namespace)) continue;
-        try { entries.set(key, JSON.parse(this.storage.getItem(key) ?? 'null')); } catch { /* Skip one malformed record. */ }
+        try {
+          const value: unknown = JSON.parse(this.storage.getItem(key) ?? 'null');
+          const kind = key.slice(namespace.length).split('/')[0];
+          const saved = value && typeof value === 'object' && 'savedAt' in value ? (value as {savedAt: unknown}).savedAt : null;
+          const expiredKitchen = ['portion', 'step', 'ingredient'].includes(kind) && (!integer(saved) || Date.now() - saved > kitchenLifetime);
+          const expiredTimer = kind === 'timer' && validTimer(value) && Date.now() - value.createdAt > timerLifetime;
+          if (expiredKitchen || expiredTimer) { this.storage.removeItem(key); continue; }
+          entries.set(key, value);
+        } catch { /* Skip one malformed record. */ }
       }
     } catch { return; }
     for (const key of this.unsaved) {
@@ -106,10 +119,12 @@ export class CookbookStore {
     if (event.storageArea === this.storage && (event.key === null || event.key.startsWith(namespace))) this.reload();
   };
   private write(key: string, value: unknown) {
-    if (value === null) this.entries.delete(key); else this.entries.set(key, value);
+    const kind = key.slice(namespace.length).split('/')[0];
+    const stored = value !== null && ['portion', 'step', 'ingredient'].includes(kind) ? {value, savedAt: Date.now()} : value;
+    if (stored === null) this.entries.delete(key); else this.entries.set(key, stored);
     try {
       if (value === null) this.storage?.removeItem(key);
-      else this.storage?.setItem(key, JSON.stringify(value));
+      else this.storage?.setItem(key, JSON.stringify(stored));
       this.unsaved.delete(key);
     } catch { this.unsaved.add(key); }
     this.publish();

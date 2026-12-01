@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookbookStore, clock, ingredientKey, remaining, stepTimerId } from './state';
 
 function memoryStorage(): Storage {
@@ -48,6 +48,8 @@ describe('cookbook preferences', () => {
 });
 
 describe('timers', () => {
+  beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(2_000));
+  afterEach(() => vi.restoreAllMocks());
   it('uses absolute deadlines through suspension and expires each timer once', () => {
     const storage = memoryStorage();
     const initial = new CookbookStore(storage);

@@ -4,6 +4,7 @@ import { CategoriesPage, CollectionPage, HomePage, Shell } from './design';
 import { Kitchen, RecipeDetail, TimerNotice, Timers, useCookbook, useRunningTimers } from './cooking';
 import { OfflineTools } from './pwa/OfflineTools';
 import { parseRoute } from './router';
+import { PrivacyPage } from './pwa/PrivacyPage';
 
 const langKey = 'ricettario.language.v1';
 function initialLanguage(): Language {
@@ -61,7 +62,7 @@ export function App() {
   }, [attempt]);
   useEffect(() => {
     document.documentElement.lang = lang;
-    const names: Record<string, string> = {home: 'Il mio ricettario', archive: it ? 'Archivio' : 'Archive', categories: it ? 'Categorie' : 'Categories', favorites: it ? 'Preferiti' : 'Favorites', search: it ? 'Cerca' : 'Search', kitchen: it ? 'Modalità cucina' : 'Kitchen mode', timers: it ? 'Timer' : 'Timers'};
+    const names: Record<string, string> = {home: 'Il mio ricettario', archive: it ? 'Archivio' : 'Archive', categories: it ? 'Categorie' : 'Categories', favorites: it ? 'Preferiti' : 'Favorites', search: it ? 'Cerca' : 'Search', kitchen: it ? 'Modalità cucina' : 'Kitchen mode', timers: it ? 'Timer' : 'Timers', privacy: it ? 'Privacy e cookie' : 'Privacy and cookies'};
     const title = page === 'recipe' ? recipe?.title[lang] : names[page];
     document.title = title && page !== 'home' ? `${title} · Il mio ricettario` : 'Il mio ricettario';
   }, [lang, it, page, recipe]);
@@ -79,6 +80,7 @@ export function App() {
     try { localStorage.setItem(langKey, next); } catch { /* Language changes also work without storage. */ }
   };
   function screen() {
+    if (page === 'privacy') return <PrivacyPage lang={lang}/>;
     if (page === 'timers') return <Timers recipes={recipes} lang={lang} backHref={lastKitchen.current || undefined}/>;
     if (failed) return <section className="page-wrap"><h1>{it ? 'Raccolta non disponibile' : 'Collection unavailable'}</h1>
       <p>{online ? (it ? 'Il catalogo non risponde. Riprova tra poco.' : 'The catalog is unavailable. Try again shortly.') : (it ? 'Sul dispositivo manca una copia della raccolta. Collegati a Internet per aprirla.' : 'There is no saved collection on this device. Connect to the internet to open it.')}</p>
@@ -91,7 +93,7 @@ export function App() {
     if (recipe && page === 'kitchen') return <Kitchen key={recipe.id} recipe={recipe} lang={lang} part={step}/>;
     return <section className="page-wrap"><h1>{it ? 'Pagina non trovata' : 'Page not found'}</h1><a className="action secondary" href="#archive">{it ? 'Vai all’archivio' : 'Browse the archive'}</a></section>;
   }
-  return <Shell lang={lang} page={page} onToggleLanguage={changeLanguage} activeTimers={activeTimers} sampleCatalogue={catalog?.source === 'demo'} footerActions={<OfflineTools lang={lang} collectionReady={catalog?.offlineAvailable ?? false}/>}>
+  return <Shell lang={lang} page={page} onToggleLanguage={changeLanguage} activeTimers={activeTimers} sampleCatalogue={catalog?.source === 'demo'} footerActions={<OfflineTools lang={lang} collectionReady={catalog?.offlineAvailable ?? false} onCatalogChange={() => setAttempt(n => n + 1)}/>}>
     {catalog?.source === 'offline' ? <p className="cached-note" role="status">{it ? 'Stai consultando la copia salvata sul dispositivo.' : 'You are reading the copy saved on this device.'}</p> :
       !online && <p className="cached-note" role="status">{it ? 'Sei offline' : 'You are offline'}</p>}
     {screen()}

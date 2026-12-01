@@ -92,6 +92,7 @@ export function Shell({ lang, page, onToggleLanguage, activeTimers = 0, sampleCa
         <a className="footer-title" href="#home">Il mio ricettario</a>
         {sampleCatalogue && <span className="footer-note">{it ? 'Ricette dimostrative · Fotografie illustrative' : 'Sample recipes · Illustrative photographs'}</span>}
         {footerActions}
+        <a href="#privacy">{it ? 'Privacy e cookie' : 'Privacy and cookies'}</a>
         <Credits lang={lang} />
       </footer>
       <Navigation mobile lang={lang} page={page} activeTimers={activeTimers} />

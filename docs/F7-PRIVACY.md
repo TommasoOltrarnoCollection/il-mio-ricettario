@@ -1,0 +1,40 @@
+# F7-PRIVACY · verifica del candidato
+
+Stato: implementazione in bozza, non attestazione di conformità e non autorizzazione al deploy. 1 dicembre 2026. Ambito: soltanto Il mio ricettario.
+
+## Fonti primarie
+
+- GDPR, artt. 5, 6, 12, 13, 15–22 e 77: https://eur-lex.europa.eu/legal-content/IT/TXT/?uri=CELEX:32016R0679
+- Direttiva 2002/58/CE, art. 5(3): https://eur-lex.europa.eu/legal-content/IT/TXT/?uri=CELEX:32002L0058
+- Codice privacy, art. 122: https://www.normattiva.it/eli/id/2003/07/29/003G0218/CONSOLIDATED
+- Garante, linee guida cookie e altri strumenti: https://www.garanteprivacy.it/web/guest/home/docweb/-/docweb-display/docweb/9677876 e FAQ 12 https://www.garanteprivacy.it/faq/cookie
+- EDPB 2/2023, ambito tecnico art. 5(3): https://www.edpb.europa.eu/documents/guideline/guidelines-22023-on-technical-scope-of-art-53-of-eprivacy-directive_en
+- Garante, provvedimento 4 dicembre 2025 n. 10217124: https://www.garanteprivacy.it/web/guest/home/docweb/-/docweb-display/docweb/10217124
+- CGUE Planet49 C-673/17: https://curia.europa.eu/juris/documents.jsp?num=C-673/17; Breyer C-582/14: https://curia.europa.eu/juris/documents.jsf?num=C-582/14
+- GitHub Pages IP logging: https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages
+- Supabase DPA e trasferimenti: https://supabase.com/legal/customer-resources/data-processing-addendum e https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq
+
+## Inventario applicativo
+
+| Strumento | Condizione | Contenuto | Durata o cancellazione |
+| --- | --- | --- | --- |
+| Cookie dell'app | Non impostati dal codice | Nessuno | Verifica empirica ancora necessaria su dominio reale e dominio padre |
+| `ricettario.language.v1` | Cambio lingua esplicito | IT/EN | Fino a cancellazione locale |
+| `ricettario.brace.v1.favorite/*` | Aggiunta preferito | ID ricetta | Fino a rimozione o cancellazione locale |
+| `ricettario.brace.v1.portion/*`, `step/*`, `ingredient/*` | Interazione in cucina | Porzioni, passaggio, spunte | 30 giorni dall'ultima modifica; cancellazione locale |
+| `ricettario.brace.v1.timer/*` | Avvio timer | Nome, durata, orario | Sette giorni dalla creazione; cancellazione singola/locale |
+| `ricettario.offline.v1` | Attivazione offline | Scelta locale | Fino a revoca/cancellazione |
+| `ricettario.public.v1:<API>` | Attivazione offline e GET riuscita | Solo record pubblici | Sovrascritto al refresh, eliminato alla revoca/cancellazione; anche eviction browser |
+| `ricettario.public-photos.v1`, `ricettario.demo-photos.v1` | Attivazione offline | Foto pubbliche richieste | Revisioni obsolete potate; eliminazione alla revoca/cancellazione |
+| `brace:<scope>:<build>` | Registrazione PWA in produzione | Shell, font, icone, informativa | Sostituito ad aggiornamento; cancellazione locale o eviction browser |
+
+Il sito serve asset statici da GitHub Pages e catalogo anonimo da Supabase; i soli collegamenti esterni nell'interfaccia sono crediti/licenze e sito del Garante, attivati dal click. Non è stato osservato o attestato il traffico del dominio reale in questo candidato.
+
+## Gate vincolanti
+
+1. Tommaso conferma titolare (nome/denominazione da pubblicare) e recapito pubblico. `VITE_PRIVACY_CONTROLLER` e `VITE_PRIVACY_CONTACT` sono obbligatori per la build Pages; niente dati societari presunti.
+2. Verificare nel rapporto effettivo con GitHub e Supabase ruoli, conservazione dei log, luoghi di trattamento, subfornitori e garanzie dei trasferimenti; sostituire le frasi provvisorie della pagina.
+3. Profilo pulito: cookie, localStorage, Cache Storage, service worker, rete, attivazione, revoca, cancellazione e accessibilità IT/EN. Ripetere dopo pubblicazione su dominio effettivo, includendo cookie `.oltrarnocollection.it`.
+4. Solo se non emergono strumenti facoltativi prima della scelta: niente banner generale. Altrimenti disabilitare lo strumento o adottare consenso preventivo libero, granulare e revocabile.
+
+I test unitari e la build locale verificano il codice; le prove browser e i fornitori reali sono gate separati. La disconnessione della sessione browser Strength è stata autorizzata ed eseguita, senza accesso ai suoi dati. La richiesta di autenticazione all'account Ricettario non è stata completata; nessun utente Auth creato, nessun import o deploy.

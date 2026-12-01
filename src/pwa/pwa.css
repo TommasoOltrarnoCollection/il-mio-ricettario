@@ -5,3 +5,6 @@
 .install-dialog p {margin:.4rem 0 .8rem}.install-dialog .action {margin:.5rem .4rem 0 0}
 
 .cached-note {max-width:var(--site-width);margin:auto;padding:.5rem var(--gutter);color:var(--accent);font-size:.9rem}
+.privacy-page {max-width:900px;line-height:1.6}
+.privacy-page h2 {margin-top:2rem;color:var(--accent);font-size:clamp(1.3rem,3vw,1.8rem)}
+.privacy-page p,.privacy-page li {max-width:75ch}
