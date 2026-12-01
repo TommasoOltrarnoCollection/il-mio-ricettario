@@ -22,7 +22,8 @@ test('privacy notice and local storage choices in a clean browser', async ({page
   await page.getByRole('button',{name:'Rimuovi catalogo offline'}).click();
   expect(await page.evaluate(() => localStorage.getItem('ricettario.offline.v1'))).toBeNull();
   await page.getByRole('button',{name:'Cancella i dati locali'}).click();
-  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
-  expect(await page.evaluate(() => caches.keys())).toEqual([]);
+  await expect(page.getByText('Dati locali cancellati. Ricarica la pagina per ripristinare i file essenziali dell’app.')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([]);
   expect(await context.cookies()).toEqual([]);
 });

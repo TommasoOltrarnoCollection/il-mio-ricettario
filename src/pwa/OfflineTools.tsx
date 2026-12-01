@@ -77,8 +77,8 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
   }
   async function clearLocal() {
     try { for (const key of Object.keys(localStorage)) if (key.startsWith('ricettario.')) localStorage.removeItem(key); } catch { /* Browser storage may be blocked. */ }
-    try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }
     try { const registration = await navigator.serviceWorker?.getRegistration(new URL(import.meta.env.BASE_URL, location.href).href); await registration?.unregister(); } catch { /* Registration may be unavailable. */ }
+    try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }
     cookbook.reload(); setSelected(false); setStatus('unavailable'); setNotice(it ? 'Dati locali cancellati. Ricarica la pagina per ripristinare i file essenziali dell’app.' : 'Local data cleared. Reload to restore essential app files.'); onCatalogChange();
   }
   async function askToInstall() {
