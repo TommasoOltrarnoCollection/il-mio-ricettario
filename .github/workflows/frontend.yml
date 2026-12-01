@@ -31,7 +31,7 @@ jobs:
             echo "Pages build accepted a missing catalog" >&2
             exit 1
           fi
-          VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture npm run build:pages
+          VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture VITE_PRIVACY_CONTROLLER='F6 test controller' VITE_PRIVACY_CONTACT='test@example.invalid' npm run build:pages
           node scripts/qa/check-pages.mjs
           node scripts/qa/rollback.mjs
   backend-contract:
