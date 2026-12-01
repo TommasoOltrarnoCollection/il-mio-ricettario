@@ -71,3 +71,9 @@ non numeriche non saranno scalabili. La configurazione Auth usa ancora
 `http://localhost:3000` come Site URL e nessun redirect consentito: prima
 dell'import occorrono conferma dell'invito e un flusso sicuro per la sessione
 editoriale. Nessuna ricetta è stata inserita o pubblicata.
+
+## Aggiornamento beta del 1 dicembre 2026
+
+Il progetto remoto ora espone 27 ricette pubblicate, 54 testi IT/EN, 308 ingredienti e 12 link risolti; zero fotografie. Il controllo pubblico del catalogo ha superato il gate previsto. I paragrafi di stato precedente sopra sono storici. Le bozze e la pubblicazione sono state effettuate con la RPC `save_recipe` da una sessione SQL amministrativa che ha impostato il ruolo `authenticated` e l'ID dell'editor abilitato; questo non prova l'accesso interattivo dell'editor. L'invito non è arrivato e l'email non risulta confermata all'ultima verifica. La beta può essere letta pubblicamente senza login; l'authoring interattivo resta da collaudare.
+
+La workflow effettua il primo deploy al merge autorizzato della PR #8 con titolo `[release-beta]`, usando SHA e digest fissati nel file; il dispatch manuale resta per aggiornamenti e rollback. Ogni altro push non attiva la pubblicazione. GitHub Pages Source è già GitHub Actions secondo il proprietario. Nessuna foto è requisito della beta.
