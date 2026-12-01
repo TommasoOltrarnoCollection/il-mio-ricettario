@@ -77,6 +77,19 @@ function parseIngredient(text: string, amount: number, storedUnit: string) {
   return {name: match[1].trim() + match[4].trimEnd(), unit: match[3], separate: false}
 }
 
+function eggIngredient(original: Localized) {
+  const it = original.it.trim().match(/^(Uova?|Tuorl[oi])\s+[–—-]\s+(\d+)$/i)
+  const en = original.en.trim().match(/^(Eggs?|Egg yolks?)\s+[–—-]\s+(\d+)$/i)
+  if (!it || !en || it[2] !== en[2]) return null
+  const count = Number(it[2])
+  if (!Number.isSafeInteger(count) || count < 1 || count > 100) return null
+  const whole = /^Uov/i.test(it[1]) && /^Eggs?$/i.test(en[1])
+  const yolk = /^Tuorl/i.test(it[1]) && /^Egg yolks?$/i.test(en[1])
+  if (!whole && !yolk) return null
+  return {count, kind: whole ? 'whole' as const : 'yolk' as const,
+    name: pair(whole ? 'Uova' : 'Tuorli', whole ? 'Eggs' : 'Egg yolks'), grams: count * (whole ? 50 : 17)}
+}
+
 function groups(items: Row[], canScale: boolean, revision: number): IngredientGroup[] {
   const result: IngredientGroup[] = []
   for (const item of items) {
@@ -88,6 +101,7 @@ function groups(items: Row[], canScale: boolean, revision: number): IngredientGr
     }
     const amount = numberValue(item.quantity)
     const original = pair(str(item.text_it), str(item.text_en))
+    const egg = canScale && amount === null ? eggIngredient(original) : null
     const it = amount !== null && parseIngredient(original.it, amount, str(item.unit))
     const en = amount !== null && parseIngredient(original.en, amount, str(item.unit))
     const scalable = Boolean(canScale && item.scalable === true && it && en)
@@ -95,10 +109,11 @@ function groups(items: Row[], canScale: boolean, revision: number): IngredientGr
     const showAmount = it && en && (scalable || (it.separate && en.separate))
     target.items.push({
       id: revision + '/' + item.ordinal,
-      name: showAmount ? pair(it.name, en.name) : original,
-      amount: showAmount ? amount : null,
-      unit: showAmount ? pair(it.unit, en.unit) : pair('', ''),
-      scalable,
+      name: egg?.name ?? (showAmount ? pair(it.name, en.name) : original),
+      amount: egg?.grams ?? (showAmount ? amount : null),
+      unit: egg ? pair('g', 'g') : showAmount ? pair(it.unit, en.unit) : pair('', ''),
+      scalable: egg ? true : scalable,
+      ...(egg ? {eggCount: egg.count, eggKind: egg.kind} : {}),
     })
   }
   return result
@@ -128,6 +143,14 @@ function totalMinutes(info: string): number | null {
   const match = raw.match(/^(?:(\d+)\s*(?:ore?|ora|h|hours?)\s*)?(?:(\d+)\s*(?:min(?:uti|utes?)?|[’']))?$/i)
   if (!match || !(match[1] || match[2])) return null
   return Number(match[1] || 0) * 60 + Number(match[2] || 0)
+}
+
+function moldDiameter(info: string, italian: Row): number | undefined {
+  const declared = tableValue(info, /^stampo$/i).match(/^(\d{2})\s*cm$/i)
+  const method = [str(italian.translated_markdown), ...sections(italian).map(section => section.raw)].join('\n')
+  const mentioned = method.match(/\bstampo\s+(?:a\s+cerniera\s+)?da\s+(\d{2})\s*cm\s+di\s+diametro\b/i)
+  const diameter = Number(declared?.[1] ?? mentioned?.[1])
+  return diameter >= 10 && diameter <= 50 && (!declared || !mentioned || declared[1] === mentioned[1]) ? diameter : undefined
 }
 
 function readNutrition(raw: Localized): Nutrition | null {
@@ -193,6 +216,7 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   return {
     id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), servings, yieldLabel: pair(sourceYield, enYield),
+    ...(servings !== null && moldDiameter(str(row.info_raw), it) ? {moldDiameterCm: moldDiameter(str(row.info_raw), it)} : {}),
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
     ...(photos[0] ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
     additionalPhotos: photos.slice(1),
