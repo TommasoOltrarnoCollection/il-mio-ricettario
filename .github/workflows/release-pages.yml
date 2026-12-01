@@ -38,7 +38,7 @@ jobs:
       - name: Build and verify the approved package
         env:
           VITE_SUPABASE_URL: https://cmcsbartuhsbruzqccfx.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.RECIPE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_BkJEupzqelSJQJqUgPoTzQ_2yofvpEn
           EXPECTED: ${{ inputs.worker_sha256 }}
         run: |
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
