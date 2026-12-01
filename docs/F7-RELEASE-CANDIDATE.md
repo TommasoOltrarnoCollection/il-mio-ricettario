@@ -52,3 +52,22 @@ relazioni rimane una verifica editoriale distinta.
 Backup cifrato del remoto con prova di ripristino in F8 per decisione di
 Tommaso. Test sui dispositivi fisici aperto. Nessun costo aggiuntivo, Lovable,
 modifica Strength o permesso Antonino.
+
+## Avanzamento dopo l'invito editoriale
+
+I run CI del commit `9769e02` sono verdi per PR #7 e #8 (46634599160,
+46634599307, 46634619053, 46634619048). L'invito Auth a
+`info@oltrarnocollection.it` ha creato l'ID
+`49931877-ed98-48c1-a5c5-9e7c5ce1c481`; il solo record applicativo
+`private.recipe_authors` è abilitato con `can_publish=true`, requisito della
+RPC per conservare gli originali anche nelle bozze. L'email non era ancora
+confermata al controllo, e non esiste una sessione editoriale per l'import.
+
+Il pacchetto F7 privato ha SHA-256
+`d307e9967f2e858228ee78919523cc12ae709504535091fba0957572e706e889`.
+Verificati 27 hash degli originali (96.809 byte), 308 ingredienti, 12 link,
+sette categorie, 27 traduzioni EN revisionate e zero fotografie. Due rese
+non numeriche non saranno scalabili. La configurazione Auth usa ancora
+`http://localhost:3000` come Site URL e nessun redirect consentito: prima
+dell'import occorrono conferma dell'invito e un flusso sicuro per la sessione
+editoriale. Nessuna ricetta è stata inserita o pubblicata.

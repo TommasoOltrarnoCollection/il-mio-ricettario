@@ -95,3 +95,10 @@ I nomi dei file di migrazione sono stati allineati alle versioni registrate da S
 - PR #8 in bozza verso main riunisce la catena #1–#7 senza merge. Il run frontend 46633932124 sul commit `23b1350` ha 52/52 test E2E verdi, ma il test HTTP pubblicato si è arrestato su un'immagine smontata durante una nuova navigazione alla privacy offline. La verifica privacy è stata spostata alla fine del percorso; la CI del candidato corretto resta necessaria.
 
 Vedi `docs/F7-PRIVACY.md` per inventario, fonti e prove.
+
+## F7 · Avanzamento editoriale del 1 dicembre 2026
+
+- PR #7 e PR cumulativa #8: CI sullo stesso head `9769e02` verde in entrambi i trigger (run 46634599160/46634599307 e 46634619053/46634619048; frontend, backend contract, foundations, technical e Supabase locale). Restano bozze, senza merge né deploy.
+- Identità editoriale dedicata: su autorizzazione di Tommaso l'invito Auth a `info@oltrarnocollection.it` è stato inviato nel solo progetto Ricettario. L'ID `49931877-ed98-48c1-a5c5-9e7c5ce1c481` ha `private.recipe_authors.enabled=true` e `can_publish=true`: il privilegio minimo previsto dallo schema per allegare originali a bozze e pubblicare. Nessun permesso ad Antonino. Invito ancora da accettare e nessuna sessione Auth editoriale disponibile al controllo.
+- Pacchetto privato F7: ZIP SHA-256 `d307e9967f2e858228ee78919523cc12ae709504535091fba0957572e706e889`, 27 fonti e slug distinti, 96.809 byte di originali, 27 hash corrispondenti, 308 ingredienti, 12 link, sette categorie, 27 EN revisionati coerenti con traduzioni e riconciliazione, zero foto. Due rese non numeriche restano non scalabili. Nessuna bozza ancora inviata; rispettare la RPC con la sessione dell'editor, senza SQL diretto o credenziali esposte.
+- Auth Site URL è tuttora `http://localhost:3000` e non ha redirect consentiti. Verificare la conferma dell'invito e predisporre un percorso editoriale sicuro prima dell'import. Il gate di catalogo, il controllo privacy sul dominio reale e l'approvazione GitHub Pages restano obbligatori; non pubblicare catalogo vuoto o demo.
