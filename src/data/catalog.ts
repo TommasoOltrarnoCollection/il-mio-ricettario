@@ -1,5 +1,4 @@
 import { parsePublicConfig, type PublicConfig } from './config'
-import { demoRecipes } from './demo'
 import type { Recipe } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
@@ -166,7 +165,10 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
 
 export async function loadCatalog(signal?: AbortSignal): Promise<Catalog> {
   const config = publicConfig()
-  return config ? loadPublished(config, signal) : {recipes: demoRecipes, source:'demo', offlineAvailable:true}
+  if (config) return loadPublished(config, signal)
+  if (import.meta.env.MODE === 'pages') throw new Error('Public catalog configuration required')
+  const {demoRecipes} = await import('./demo')
+  return {recipes: demoRecipes, source:'demo', offlineAvailable:true}
 }
 
 export async function readPhoto(config: PublicConfig, path: string, revision: number, signal: AbortSignal, request: typeof fetch = fetch): Promise<Blob> {

@@ -110,10 +110,13 @@ try {
   const target = stackURL ? 'local-antonino-test' : id;
   const title = stackURL ? 'Prova locale' : 'Schiacciata al rosmarino';
   const publicRequests = [];
+  const requestedOrigins = new Set();
   page.on('request', request => {
+    requestedOrigins.add(new URL(request.url()).origin);
     if (new URL(request.url()).origin === apiURL) publicRequests.push(request);
   });
   await page.goto(appURL + '/#recipe/' + target, {waitUntil: 'domcontentloaded'});
+  assert.deepEqual(await context.cookies(), []);
   await brace(heading).toHaveText(title);
   await brace(page.getByText(stackURL ? '1 pz' : '350 g', {exact: true})).toBeVisible();
   await checkPhoto();
@@ -161,6 +164,10 @@ try {
   await checkPhoto();
   await page.getByRole('button', {name: 'Switch to English'}).click();
   await brace(heading).toHaveText(stackURL ? 'Local test' : 'Rosemary focaccia');
+  await page.goto(appURL + '/#privacy');
+  await brace(page.getByRole('heading', {name:'Privacy and cookies'})).toBeVisible();
+  await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
+  await page.goto(appURL + '/#recipe/' + target);
   if (!stackURL) {
     await brace(page.getByText('Semolina can also be used.', {exact:true})).toBeVisible();
     await page.getByRole('img', {name:'Rolled dough'}).scrollIntoViewIfNeeded();
@@ -197,6 +204,8 @@ try {
     await brace(cover).toBeVisible();
     await cover.evaluate(element => element.decode());
   }
+  assert.deepEqual(await context.cookies(), []);
+  assert.deepEqual([...requestedOrigins].sort(), [...new Set([new URL(appURL).origin, apiURL])].sort());
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog and photo, offline deep link and English kitchen.`);
 
 } finally {

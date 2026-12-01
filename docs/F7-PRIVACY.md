@@ -13,6 +13,8 @@ Stato: implementazione in bozza, non attestazione di conformità e non autorizza
 - CGUE Planet49 C-673/17: https://curia.europa.eu/juris/documents.jsp?num=C-673/17; Breyer C-582/14: https://curia.europa.eu/juris/documents.jsf?num=C-582/14
 - GitHub Pages IP logging: https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages
 - Supabase DPA e trasferimenti: https://supabase.com/legal/customer-resources/data-processing-addendum e https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq
+- GitHub informativa generale e trasferimenti: https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement
+- Supabase Free, disponibilità dei log: https://supabase.com/pricing e https://supabase.com/docs/guides/observability/logs
 
 ## Inventario applicativo
 
@@ -38,5 +40,16 @@ Il sito serve asset statici da GitHub Pages e catalogo anonimo da Supabase; i so
 3. Profilo pulito: cookie, localStorage, Cache Storage, service worker, rete, attivazione, revoca, cancellazione e accessibilità IT/EN. Ripetere dopo pubblicazione su dominio effettivo, includendo cookie `.oltrarnocollection.it`.
 4. Solo se non emergono strumenti facoltativi prima della scelta: niente banner generale. Altrimenti disabilitare lo strumento o adottare consenso preventivo libero, granulare e revocabile.
 
+## Verifica dei fornitori · fonti pubbliche
+
+| Flusso | Fornitore effettivo nel codice | Riscontro pubblicato | Limite della verifica |
+| --- | --- | --- | --- |
+| HTML, JS, CSS, font e icone | GitHub Pages | GitHub registra l'IP dei visitatori Pages per sicurezza; la sua informativa indica trattamenti anche fuori SEE e in generale SCC o EU-US DPF | Durata specifica del log IP Pages e condizioni applicabili al rapporto Free non accertabili dai documenti pubblici |
+| API e database delle ricette, Auth editori | Supabase, progetto `cmcsbartuhsbruzqccfx`, regione Frankfurt | DPA Supabase parte dei termini del servizio; Supabase è responsabile del trattamento per i dati coperti e indica SCC per trasferimenti pertinenti, regione primaria e subfornitori; Free indica un giorno di disponibilità dei log API/database | La regione non delimita log, telemetria, supporto e subfornitori; verificare i termini dell'account e l'eventuale configurazione specifica quando l'accesso sarà disponibile |
+| Messaggi a `info@oltrarnocollection.it` | Casella indicata dal titolare | Recapito confermato da Tommaso | Gestore effettivo della casella e sue condizioni non sono stati verificati; non attribuirli ad Aruba o Google per inferenza |
+
+Le immagini e le ricette dimostrative sono escluse dal pacchetto Pages; nessuna immagine di ricetta è prevista nel primo import. L'interfaccia non include SDK analytics, pubblicità o CMP. I link alle informative dei fornitori sono navigazioni volontarie, non embed. Questa ricognizione documentale non è un'ispezione del rapporto contrattuale personale né del traffico sul dominio definitivo.
+
 La prima CI della PR #7 al commit `3dc9a1f` ha 49/52 test browser verdi, 3 fallimenti identificati e corretti: confronto dell'origine prima della navigazione e mancata cache della foto già visibile all'attivazione offline. I run sul commit `19f6c50`, 46629820325 e 46629820285, sono verdi: foundations, technical, Supabase locale, backend contract e frontend, inclusi test browser Chromium/WebKit e Pages con chiave sintetica. Non sostituiscono le verifiche sul dominio reale né il digest della build finale. La disconnessione della sessione browser Strength è stata autorizzata ed eseguita, senza accesso ai suoi dati. La richiesta di autenticazione all'account Ricettario non è stata completata; nessun utente Auth creato, nessun import o deploy.
 Il run 46630469934 sul commit di sola documentazione `d5f1c08` ha fallito una prova di cancellazione perché controllava la cache prima della conclusione asincrona del comando. Corretto l'ordine di unregister/cancellazione e il test attende ora il messaggio finale prima di verificare Cache Storage. Ripetere la CI sul candidato corretto.
+I run 46631143726 e 46631143712 sul commit `0a002ac` sono success. La successiva modifica del candidato toglie foto e testi dimostrativi dal pacchetto Pages e aggiunge il gate pubblico delle 27 ricette; la relativa CI è da eseguire. Il dominio oggi serve ancora la pagina provvisoria, quindi nessuna prova post-deploy del nuovo codice è possibile. La lettura completa dei valori dei cookie nel browser è stata bloccata dal controllo automatico perché avrebbe potuto esporre token; non è stata aggirata. I test isolati del candidato controllano solo assenza di cookie nei profili nuovi.

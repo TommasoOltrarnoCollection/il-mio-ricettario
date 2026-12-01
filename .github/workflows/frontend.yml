@@ -17,6 +17,7 @@ jobs:
       - run: npm ci --no-fund
       - run: npm run lint
       - run: npm test
+      - run: node --test scripts/qa/release-catalog.test.mjs
       - run: npm run build
       - run: npx --no-install playwright install --with-deps chromium webkit
       - run: npm run test:e2e
