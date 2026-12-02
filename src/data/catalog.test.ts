@@ -57,7 +57,10 @@ describe('Brace catalog', () => {
     expect(recipe.nutrition?.raw?.en).toContain('300 kcal')
     expect(recipe.nutrition?.per100g).toEqual({kcal:100})
     expect(recipe.nutrition?.perServing).toEqual({kcal:300})
-    expect(recipe.imageCredit.it).toBe('Fotografia reale')
+    expect(recipe.image).toBe('')
+    const approved = mapPublishedRow({...published(), slug:'carbonara'})!
+    expect(approved.image).toMatch(/assets\/approved\/carbonara-b85a2ca2\.webp$/)
+    expect(approved.thumbnail).toMatch(/assets\/approved\/carbonara-b85a2ca2-thumb\.webp$/)
     expect(recipe.ingredients[0].items[0].id).toBe('2/0')
     expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'en')).toBe('525 g')
     expect(recipe.ingredients[0].items[1].name.en).toBe('Salt — to taste')
@@ -116,8 +119,8 @@ describe('Brace catalog', () => {
     const {recipes} = await loadPublished(config, undefined, request, memory())
     expect(recipes.map(recipe => recipe.id)).toEqual(['b', 'a'])
     expect(recipes[1].related).toEqual([{id:'b', sourceTitle:'Ricetta disponibile'}, {id:null, sourceTitle:'Citazione nella fonte'}, {id:null, sourceTitle:'Ancora da collegare'}])
-    expect(recipes[1].image).toBe('author/b.png')
-    expect(recipes[1].additionalPhotos?.[0]).toMatchObject({image:'author/a.png', imageAlt:{en:'Second'}, imageCredit:{en:'Generated image'}})
+    expect(recipes[1].image).toBe('')
+    expect(recipes[1].additionalPhotos).toEqual([])
   })
   it('retains substitutions and tables from imported ingredient sections without duplicating checklist lines', () => {
     const source = published()

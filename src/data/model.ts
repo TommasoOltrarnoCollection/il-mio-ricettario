@@ -30,6 +30,7 @@ export interface Nutrition { per100g?: Nutrients; perServing?: Nutrients; raw?: 
 export interface RecipePhoto {
   image: string
   thumbnail?: string
+  imageWidth?: number
   imageAlt: Localized
   imageCredit: Localized
 }
