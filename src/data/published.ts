@@ -1,7 +1,7 @@
 import { categories, pair, type Recipe, type Step, type Nutrition, type Nutrients, type Localized, type RecipePhoto } from './model'
 import { approvedPhoto } from './approvedPhotos'
 
-import { readPublishedIngredients, numberValue, readSections, sorted, str, tableValue, type Row } from '../../supabase/functions/_shared/recipe-ingredients'
+import { readPublishedIngredients, numberValue, readSections, sorted, str, tableValue } from '../../supabase/functions/_shared/recipe-ingredients'
 
 function localizedSteps(it: ReturnType<typeof readSections>['steps'], en: ReturnType<typeof readSections>['steps']): Step[] {
   return Array.from({length: Math.max(it.length, en.length)}, (_, index) => ({

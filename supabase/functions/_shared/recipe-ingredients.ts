@@ -215,7 +215,11 @@ export function readPublishedIngredients(input: unknown) {
   }
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
   const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
-  const englishYield = tableValue(english.notes, /^(?:portions?|servings?|yield)$/i) ||
+  const yieldRow = /^(?:portions?|servings?|yield)$/i
+  const information = /\b(?:info(?:rmation)?|yield)\b|^(?:servings?|portions?)$/i
+  const explicitYield = sections(en).filter(section => information.test(section.heading.trim()))
+    .map(section => tableValue(section.raw, yieldRow)).find(Boolean)
+  const englishYield = explicitYield || tableValue(english.notes, yieldRow) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   return {row, it, en, items, revision, measures, english, yieldLabels: pair(sourceYield, englishYield),
     ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}

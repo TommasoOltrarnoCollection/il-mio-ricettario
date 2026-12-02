@@ -93,7 +93,7 @@ describe('Bring! shopping export', () => {
     expect(html).toContain('Cannella – 1–2 pizzichi')
     const en = {...fixture.recipe_texts[1], sections: [
       {heading: 'Nutrition', level: 2, raw: '## Nutrition\n| Servings | 1 |'},
-      {heading: 'Information', level: 2, raw: '## Information\n| Servings | About 2–3 |'},
+      {heading: 'Recipe Information and Nutrition', level: 2, raw: '## Recipe Information and Nutrition\n| Servings | About 2–3 |'},
     ]}
     const english = await exportRecipe({...fixture, base_yield: null, portions_raw: 'Circa 2–3',
       recipe_texts: [fixture.recipe_texts[0], en]}, 'lang=en&revision=3')
@@ -150,6 +150,10 @@ describe('Bring! shopping export', () => {
       .toBe('Use an 18–22 cm round pan or an 18 to 22 cm springform pan.')
     expect(showSelectedPan('Use an 18.22 cm springform pan or a 22 × 22 cm springform pan.', recipe, 33, 'en'))
       .toBe('Use an 18.22 cm springform pan or a 22 × 22 cm springform pan.')
+    expect(showSelectedPan('## Equipment for 4\n- 22 cm springform pan', recipe, 33, 'en'))
+      .toBe('## Equipment for 4\n- 33 cm springform pan')
+    expect(showSelectedPan('2 — Stampo da 22 cm di diametro.', recipe, 33, 'it'))
+      .toBe('2 — Stampo da 33 cm di diametro.')
     expect(showSelectedPan('Use a 22 cm springform pan.', recipe, 33, 'en')).toBe('Use a 33 cm springform pan.')
     expect(showSelectedPan('| **Stampo** | 22 cm |', recipe, 33, 'it')).toBe('| **Stampo** | 33 cm |')
     expect(showSelectedPan('| Cake pan | 22 cm |\n| Cooking time | 50 min |', recipe, 33, 'en'))
