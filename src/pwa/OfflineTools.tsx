@@ -1,12 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Language } from '../data';
 import { offlineChoiceKey, offlineSelected, removeOfflineCopy } from '../data/catalog';
+import { approvedPhotoPaths } from '../data/approvedPhotos';
 import { cookbook } from '../cooking/hooks';
 import './pwa.css';
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{outcome: 'accepted' | 'dismissed'}>;
+}
+
+let photoSync: Promise<void> | null = null;
+async function syncApprovedPhotos() {
+  if (photoSync) return photoSync;
+  photoSync = syncApprovedPhotosOnce().finally(() => { photoSync = null; });
+  return photoSync;
+}
+
+async function syncApprovedPhotosOnce() {
+  if (!offlineSelected() || !('caches' in window)) return;
+  const cache = await caches.open('ricettario.approved-photos.v1');
+  const allowed = new Set(approvedPhotoPaths.map(path => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href));
+  for (const request of await cache.keys()) if (!allowed.has(request.url)) await cache.delete(request);
+  const pending = [...allowed];
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
+    while (next < pending.length && offlineSelected()) {
+      const url = pending[next++];
+      if (await cache.match(url)) continue;
+      try { const response = await fetch(url, {cache:'reload'}); if (response.ok && offlineSelected()) await cache.put(url, response); } catch { /* Optional image. */ }
+    }
+  }));
 }
 
 export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: Language; collectionReady: boolean; onCatalogChange: () => void}) {
@@ -20,6 +44,7 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
   const [selected, setSelected] = useState(offlineSelected);
   const [notice, setNotice] = useState('');
   const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  useEffect(() => { if (selected && collectionReady) void syncApprovedPhotos(); }, [selected, collectionReady]);
   useEffect(() => {
     let live = true;
     const listeners = new AbortController();
@@ -56,7 +81,7 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
   const offlineStatus = status === 'ready' && collectionReady && selected ? (it ? 'Catalogo disponibile offline' : 'Catalogue available offline') : status === 'preparing' ? (it ? 'Preparazione dell’app in corso' : 'Preparing the app') : (it ? 'Catalogo offline non attivo' : 'Offline catalogue is not enabled');
   async function toggleOffline() {
     if (selected) {
-      await removeOfflineCopy(); try { await caches.delete('ricettario.demo-photos.v1'); } catch { /* Optional. */ }
+      await removeOfflineCopy(); try { await caches.delete('ricettario.demo-photos.v1'); await caches.delete('ricettario.approved-photos.v1'); } catch { /* Optional. */ }
       setSelected(false); setNotice(it ? 'Copia del catalogo eliminata.' : 'Catalogue copy removed.'); onCatalogChange();
     } else {
       try {
@@ -64,6 +89,7 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
         setNotice(it ? 'Scaricamento del catalogo in corso.' : 'Downloading catalogue.');
         window.dispatchEvent(new Event('ricettario:offline-enabled'));
         onCatalogChange();
+        await syncApprovedPhotos();
         if (!import.meta.env.VITE_SUPABASE_URL && 'caches' in window) {
           const cache = await caches.open('ricettario.demo-photos.v1');
           await Promise.all(['bread', 'bread-thumb', 'pasta', 'pasta-thumb', 'dessert', 'dessert-thumb'].map(async name => {
@@ -78,7 +104,7 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
   async function clearLocal() {
     try { for (const key of Object.keys(localStorage)) if (key.startsWith('ricettario.')) localStorage.removeItem(key); } catch { /* Browser storage may be blocked. */ }
     try { const registration = await navigator.serviceWorker?.getRegistration(new URL(import.meta.env.BASE_URL, location.href).href); await registration?.unregister(); } catch { /* Registration may be unavailable. */ }
-    try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }
+    try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1' || key === 'ricettario.approved-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }
     cookbook.reload(); setSelected(false); setStatus('unavailable'); setNotice(it ? 'Dati locali cancellati. Ricarica la pagina per ripristinare i file essenziali dell’app.' : 'Local data cleared. Reload to restore essential app files.'); onCatalogChange();
   }
   async function askToInstall() {

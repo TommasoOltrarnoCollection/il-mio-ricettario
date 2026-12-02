@@ -34,7 +34,9 @@ self.addEventListener('fetch', event => {
   if (!isEntry && !assets.has(url.href) && !url.pathname.endsWith('.webp')) return;
   event.respondWith((async () => {
     if (url.pathname.endsWith('.webp')) {
-      return (await caches.match(url.href, {cacheName:'ricettario.demo-photos.v1'})) || fetch(request);
+      const approved = url.pathname.includes('/assets/approved/')
+        ? await caches.match(url.href, {cacheName:'ricettario.approved-photos.v1'}) : undefined;
+      return approved || (await caches.match(url.href, {cacheName:'ricettario.demo-photos.v1'})) || fetch(request);
     }
     const cache = await caches.open(name);
     return (await cache.match(isEntry ? entry : url.href)) || fetch(request);

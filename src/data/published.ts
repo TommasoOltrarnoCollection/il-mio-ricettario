@@ -1,4 +1,5 @@
-import { categories, pair, type IngredientGroup, type Recipe, type RecipePhoto, type Step, type Nutrition, type Nutrients, type Localized } from './model'
+import { categories, pair, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model'
+import { approvedPhoto } from './approvedPhotos'
 
 type Row = Record<string, unknown>
 const object = (value: unknown): Row =>
@@ -205,12 +206,7 @@ export function mapPublishedRow(input: unknown): Recipe | null {
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
-  const photos: RecipePhoto[] = sorted(row.recipe_photos)
-    .filter(p => storagePhotoPath(str(p.object_path)) && ['real', 'generated'].includes(str(p.provenance)))
-    .map(p => ({
-      image: str(p.object_path), imageAlt: pair(str(p.alt_it), str(p.alt_en)),
-      imageCredit: p.provenance === 'generated' ? pair('Immagine generata', 'Generated image') : pair('Fotografia reale', 'Real photograph'),
-    }))
+  const photo = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
@@ -218,8 +214,8 @@ export function mapPublishedRow(input: unknown): Recipe | null {
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), servings, yieldLabel: pair(sourceYield, enYield),
     ...(servings !== null && moldDiameter(str(row.info_raw), it) ? {moldDiameterCm: moldDiameter(str(row.info_raw), it)} : {}),
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
-    ...(photos[0] ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
-    additionalPhotos: photos.slice(1),
+    ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
+    additionalPhotos: [],
     ingredients: groups(items, servings !== null, revision),
     ingredientNotes: pair(italian.ingredientNotes, english.ingredientNotes),
     steps: localizedSteps(italian.steps, english.steps),
