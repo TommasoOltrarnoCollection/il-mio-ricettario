@@ -10,14 +10,26 @@ interface InstallPrompt extends Event {
   userChoice: Promise<{outcome: 'accepted' | 'dismissed'}>;
 }
 
+let photoSync: Promise<void> | null = null;
 async function syncApprovedPhotos() {
+  if (photoSync) return photoSync;
+  photoSync = syncApprovedPhotosOnce().finally(() => { photoSync = null; });
+  return photoSync;
+}
+
+async function syncApprovedPhotosOnce() {
   if (!offlineSelected() || !('caches' in window)) return;
   const cache = await caches.open('ricettario.approved-photos.v1');
   const allowed = new Set(approvedPhotoPaths.map(path => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href));
   for (const request of await cache.keys()) if (!allowed.has(request.url)) await cache.delete(request);
-  await Promise.all([...allowed].map(async url => {
-    if (await cache.match(url)) return;
-    try { const response = await fetch(url, {cache:'reload'}); if (response.ok && offlineSelected()) await cache.put(url, response); } catch { /* Optional image. */ }
+  const pending = [...allowed];
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
+    while (next < pending.length && offlineSelected()) {
+      const url = pending[next++];
+      if (await cache.match(url)) continue;
+      try { const response = await fetch(url, {cache:'reload'}); if (response.ok && offlineSelected()) await cache.put(url, response); } catch { /* Optional image. */ }
+    }
   }));
 }
 
