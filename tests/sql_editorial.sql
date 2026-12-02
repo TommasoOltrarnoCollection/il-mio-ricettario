@@ -271,4 +271,61 @@ begin
   then raise exception 'editor may only look up their own grant'; end if;
 end $$;
 reset role;
+-- Carry the imported apple quantity forward through unrelated edits and restores.
+insert into public.recipes(id,slug,category,status,revision,base_yield,yield_unit) values
+  ('61234567-aaaa-4999-8999-aaaaaaaaaaaa','torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci',
+   'dessert','published',2,8,'porzioni');
+insert into private.recipe_versions(recipe_id,revision,snapshot)
+values ('61234567-aaaa-4999-8999-aaaaaaaaaaaa',2,
+  '{
+    "slug":"torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci",
+    "category":"dessert","base_yield":8,"yield_unit":"porzioni",
+    "it":{"title":"Torta con mele","sections":[{"heading":"Preparazione","level":2,"raw":"## Preparazione\nMescola le mele e cuoci in forno."}]},
+    "en":{"title":"Apple cake","sections":[],"translation_state":"reviewed","markdown":"## Method\nMix the apples and bake until soft."},
+    "ingredients":[{"ordinal":0,"text_it":"Mele Golden o Renette – 900 g (peso intero)",
+      "text_en":"Golden Delicious or Reinette apples – 900 g (whole weight)","quantity":null,"unit":null,"scalable":false}]
+  }'::jsonb);
+set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee","client_id":"61234567-ffff-4fff-8fff-ffffffffffff"}';
+set local role authenticated;
+do $$
+declare recipe uuid := '61234567-aaaa-4999-8999-aaaaaaaaaaaa';
+declare document jsonb; proposal jsonb; proposal_id uuid;
+begin
+  document := public.editorial('get',jsonb_build_object('recipe_id',recipe))->'document';
+  if document#>'{ingredients,0,quantity}' is distinct from '900'::jsonb
+    or document#>'{ingredients,0,scalable}' is distinct from 'true'::jsonb
+  then raise exception 'missing normalized legacy apple measurement in current editor document'; end if;
+
+  proposal_id := gen_random_uuid();
+  proposal := public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+    'expected_revision',2,'document',document || '{"difficulty":2}'::jsonb));
+  perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and scalable)
+  then raise exception 'edited recipe lost the scaled weight'; end if;
+
+  proposal_id := gen_random_uuid();
+  document := jsonb_set(document,'{ingredients,0,scalable}','false');
+  proposal := public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+    'expected_revision',3,'document',document));
+  perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and not scalable)
+  then raise exception 'explicit editorial lock lost'; end if;
+
+  proposal_id := gen_random_uuid();
+  proposal := public.editorial('restore',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+    'expected_revision',4,'revision',2));
+  if proposal#>'{document,ingredients,0,quantity}' is distinct from '900'::jsonb
+    or proposal#>'{document,ingredients,0,scalable}' is distinct from 'true'::jsonb
+  then raise exception 'historical restoration lost the legacy scaled weight'; end if;
+  perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and scalable)
+  then raise exception 'approved restore lost the scaled weight'; end if;
+end $$;
+reset role;
+do $$
+begin
+  if (select snapshot#>'{ingredients,0,quantity}' from private.recipe_versions
+      where recipe_id='61234567-aaaa-4999-8999-aaaaaaaaaaaa' and revision=2) is distinct from 'null'::jsonb
+  then raise exception 'legacy revision was modified'; end if;
+end $$;
 rollback;

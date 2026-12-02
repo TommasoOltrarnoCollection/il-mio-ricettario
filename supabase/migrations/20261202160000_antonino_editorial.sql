@@ -210,6 +210,26 @@ end
 $$;
 revoke all on function private.editorial_document(jsonb,uuid) from public, anon, authenticated;
 
+-- Present the original imported measurement as structured data when opening or restoring its legacy revision.
+-- The recorded document stays intact, and new proposals can explicitly choose a fixed amount.
+create function private.editorial_legacy_measures(p_document jsonb, p_revision integer) returns jsonb
+language sql immutable set search_path = ''
+as $$
+  select case when p_revision in (1,2)
+    and p_document->>'slug'='torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci'
+    and jsonb_typeof(p_document->'ingredients')='array'
+  then jsonb_set(p_document,'{ingredients}',coalesce((
+    select jsonb_agg(case when btrim(ingredient->>'text_it')='Mele Golden o Renette – 900 g (peso intero)'
+      and btrim(ingredient->>'text_en')='Golden Delicious or Reinette apples – 900 g (whole weight)'
+      and ingredient->>'quantity' is null
+      then ingredient || '{"quantity":900,"unit":"g","scalable":true}'::jsonb
+      else ingredient end order by position)
+    from jsonb_array_elements(p_document->'ingredients') with ordinality as items(ingredient,position)
+  ),'[]'::jsonb))
+  else p_document end
+$$;
+revoke all on function private.editorial_legacy_measures(jsonb,integer) from public, anon, authenticated;
+
 create function private.editorial(p_action text, p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -257,7 +277,7 @@ begin
     if v_recipe.id is null then raise exception 'recipe_id richiesto' using errcode='22023'; end if;
     select snapshot into strict v_document from private.recipe_versions where recipe_id=v_recipe.id and revision=v_recipe.revision;
     return jsonb_build_object('recipe_id',v_recipe.id,'revision',v_recipe.revision,'status',v_recipe.status,
-      'document',v_document - 'source_key' - 'source_sha256' - 'original_markdown');
+      'document',private.editorial_legacy_measures(v_document,v_recipe.revision) - 'source_key' - 'source_sha256' - 'original_markdown');
   end if;
   if p_action='revisions' then
     if v_recipe.id is null then raise exception 'recipe_id richiesto' using errcode='22023'; end if;
@@ -285,6 +305,7 @@ begin
       v_restore := (p_input->>'revision')::int;
       select snapshot into v_document from private.recipe_versions where recipe_id=v_recipe_id and revision=v_restore;
       if not found then raise exception 'revisione non disponibile' using errcode='PT404'; end if;
+      v_document := private.editorial_legacy_measures(v_document,v_restore);
     else
       v_document := p_input->'document';
     end if;

@@ -134,7 +134,9 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
 2. **Prepare the release bytes.** From a clean checkout at the approved SHA,
    use Node 24.22.3 on Linux x64 and `npm ci`. Set `VITE_SUPABASE_URL` to the
    dedicated project origin and `VITE_SUPABASE_PUBLISHABLE_KEY` to its actual
-   public key. Run `npm run build:pages`, `node scripts/qa/check-pages.mjs`,
+   public key. Record `bring_import_verified` in the release record. Set
+   `VITE_BRING_IMPORT_VERIFIED=1` for the preview build when that input is
+   enabled after the physical app test. Run `npm run build:pages`, `node scripts/qa/check-pages.mjs`,
    then `sha256sum dist/sw.js`. Inspect the catalog using the package under
    HTTPS or loopback. Keep the approved SHA, public build configuration, worker
    digest and exact contents of `dist/` in the operator's release record for
@@ -154,7 +156,8 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    SHA as an ancestor of main. Check the content tree and checks again after
    integration. Stop on any intervening source or schema change.
 4. **Publish only when approved.** On main, dispatch **Release Pages manually**
-   with the approved 40-character source SHA and 64-character worker digest.
+   with the approved 40-character source SHA, 64-character worker digest
+   and recorded `bring_import_verified` value.
    Its package job rejects a digest mismatch before upload. The reviewer
    releases the deployment job in the protected environment. Record the
    deployment URL, workflow run, source SHA and digest. Fetch `/sw.js` on
@@ -167,7 +170,9 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    stop publication and editorial writes, record the affected version, and
    obtain the owner's rollback approval. Re-dispatch the same workflow on main
    with the previous approved source SHA and worker digest using the recorded
-   public build configuration compatible with the restored backend. Verify the
+   public build configuration, including its recorded `bring_import_verified`
+   setting. Use the default false for packages recorded before that input was
+   introduced. Verify the
    served worker digest, close existing app windows, reopen online and repeat
    the postflight on both a returning device and a clean browser. An offline
    device can receive the replacement only when it reconnects.
