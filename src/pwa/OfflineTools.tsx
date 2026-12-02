@@ -10,27 +10,50 @@ interface InstallPrompt extends Event {
   userChoice: Promise<{outcome: 'accepted' | 'dismissed'}>;
 }
 
-let photoSync: Promise<void> | null = null;
-async function syncApprovedPhotos() {
-  if (photoSync) return photoSync;
-  photoSync = syncApprovedPhotosOnce().finally(() => { photoSync = null; });
-  return photoSync;
-}
+const demoPhotoPaths = ['bread', 'bread-thumb', 'pasta', 'pasta-thumb', 'dessert', 'dessert-thumb']
+  .map(name => `assets/${name}.webp`);
 
-async function syncApprovedPhotosOnce() {
-  if (!offlineSelected() || !('caches' in window)) return;
-  const cache = await caches.open('ricettario.approved-photos.v1');
-  const allowed = new Set(approvedPhotoPaths.map(path => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href));
-  for (const request of await cache.keys()) if (!allowed.has(request.url)) await cache.delete(request);
+async function cacheStaticPhotos(cacheName: string, paths: readonly string[], signal: AbortSignal) {
+  const cache = await caches.open(cacheName);
+  const allowed = new Set(paths.map(path => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href));
+  for (const request of await cache.keys()) {
+    if (signal.aborted) return false;
+    if (!allowed.has(request.url)) await cache.delete(request);
+  }
+
   const pending = [...allowed];
   let next = 0;
+  let complete = true;
   await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
-    while (next < pending.length && offlineSelected()) {
+    while (next < pending.length && !signal.aborted && offlineSelected()) {
       const url = pending[next++];
       if (await cache.match(url)) continue;
-      try { const response = await fetch(url, {cache:'reload'}); if (response.ok && offlineSelected()) await cache.put(url, response); } catch { /* Optional image. */ }
+      try {
+        const response = await fetch(url, {cache:'reload', signal});
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('image/webp')) {
+          complete = false;
+          continue;
+        }
+        // Read the body before checking consent again. Removing the copy can interrupt a download.
+        const photo = await response.blob();
+        if (!signal.aborted && offlineSelected()) await cache.put(url, new Response(photo, {
+          headers:{'content-type':photo.type},
+        }));
+      } catch {
+        complete = false;
+      }
     }
   }));
+  return complete && !signal.aborted && offlineSelected();
+}
+
+async function prepareStaticPhotos(signal: AbortSignal) {
+  if (!('caches' in window) || !offlineSelected()) return false;
+  const approved = cacheStaticPhotos('ricettario.approved-photos.v1', approvedPhotoPaths, signal);
+  if (import.meta.env.VITE_SUPABASE_URL) return approved;
+  const demo = cacheStaticPhotos('ricettario.demo-photos.v1', demoPhotoPaths, signal);
+  const results = await Promise.all([approved, demo]);
+  return results.every(Boolean);
 }
 
 export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalogChange}: {lang: Language; collectionReady: boolean; publishedRecipes: readonly Recipe[] | undefined; onCatalogChange: () => void}) {
@@ -43,8 +66,18 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
   const [update, setUpdate] = useState(false);
   const [selected, setSelected] = useState(offlineSelected);
   const [notice, setNotice] = useState('');
+  const [photosReady, setPhotosReady] = useState<boolean | null>(null);
+  const staticSync = useRef<AbortController | null>(null);
   const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  useEffect(() => { if (selected && collectionReady) void syncApprovedPhotos(); }, [selected, collectionReady]);
+  useEffect(() => {
+    if (!selected || !collectionReady) return;
+    const controller = new AbortController();
+    staticSync.current = controller;
+    void prepareStaticPhotos(controller.signal).catch(() => false).then(ready => {
+      if (!controller.signal.aborted) setPhotosReady(ready);
+    });
+    return () => controller.abort();
+  }, [selected, collectionReady]);
   useEffect(() => {
     if (!selected || !collectionReady || !publishedRecipes) return;
     const controller = new AbortController();
@@ -84,30 +117,36 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
       window.removeEventListener('appinstalled', installedHandler);
     };
   }, []);
-  const offlineStatus = status === 'ready' && collectionReady && selected ? (it ? 'Catalogo disponibile offline' : 'Catalogue available offline') : status === 'preparing' ? (it ? 'Preparazione dell’app in corso' : 'Preparing the app') : (it ? 'Catalogo offline non attivo' : 'Offline catalogue is not enabled');
+  let offlineStatus = it ? 'Catalogo offline non attivo' : 'Offline catalogue is not enabled';
+  if (status === 'preparing') offlineStatus = it ? 'Preparazione dell’app in corso' : 'Preparing the app';
+  if (status === 'ready' && collectionReady && selected) {
+    if (photosReady === null) offlineStatus = it ? 'Scaricamento delle foto in corso' : 'Downloading photos';
+    else if (photosReady) offlineStatus = it ? 'Catalogo disponibile offline' : 'Catalogue available offline';
+    else offlineStatus = it ? 'Catalogo offline con alcune foto mancanti' : 'Offline catalogue with some photos missing';
+  }
+
   async function toggleOffline() {
+    setPhotosReady(null);
     if (selected) {
-      await removeOfflineCopy(); try { await caches.delete('ricettario.demo-photos.v1'); await caches.delete('ricettario.approved-photos.v1'); } catch { /* Optional. */ }
-      setSelected(false); setNotice(it ? 'Copia del catalogo eliminata.' : 'Catalogue copy removed.'); onCatalogChange();
+      staticSync.current?.abort();
+      setSelected(false);
+      await removeOfflineCopy();
+      try {
+        await Promise.all([caches.delete('ricettario.demo-photos.v1'), caches.delete('ricettario.approved-photos.v1')]);
+      } catch { /* Optional. */ }
+      setNotice(it ? 'Copia del catalogo eliminata.' : 'Catalogue copy removed.'); onCatalogChange();
     } else {
       try {
         localStorage.setItem(offlineChoiceKey, 'enabled'); setSelected(true);
         setNotice(it ? 'Scaricamento del catalogo in corso.' : 'Downloading catalogue.');
         window.dispatchEvent(new Event('ricettario:offline-enabled'));
         onCatalogChange();
-        await syncApprovedPhotos();
-        if (!import.meta.env.VITE_SUPABASE_URL && 'caches' in window) {
-          const cache = await caches.open('ricettario.demo-photos.v1');
-          await Promise.all(['bread', 'bread-thumb', 'pasta', 'pasta-thumb', 'dessert', 'dessert-thumb'].map(async name => {
-            const url = new URL(`${import.meta.env.BASE_URL}assets/${name}.webp`, location.href);
-            try { const response = await fetch(url); if (response.ok) await cache.put(url.href, response); } catch { /* Individual photo may be unavailable. */ }
-          }));
-        }
-      }
-      catch { setNotice(it ? 'Memoria del dispositivo non disponibile.' : 'Device storage is unavailable.'); }
+      } catch { setNotice(it ? 'Memoria del dispositivo non disponibile.' : 'Device storage is unavailable.'); }
     }
   }
   async function clearLocal() {
+    staticSync.current?.abort();
+    setPhotosReady(null);
     try { for (const key of Object.keys(localStorage)) if (key.startsWith('ricettario.')) localStorage.removeItem(key); } catch { /* Browser storage may be blocked. */ }
     try { const registration = await navigator.serviceWorker?.getRegistration(new URL(import.meta.env.BASE_URL, location.href).href); await registration?.unregister(); } catch { /* Registration may be unavailable. */ }
     try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1' || key === 'ricettario.approved-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }

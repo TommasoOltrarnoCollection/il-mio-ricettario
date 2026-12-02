@@ -17,6 +17,10 @@ Il candidato usa un server MCP Streamable HTTP in Supabase Edge Functions, OAuth
 
 La funzione usa il JWT dell’utente editoriale e la chiave pubblicabile. I vincoli Postgres validano utente, client OAuth, stato della membership e revisione. L’identità dedicata ha `editorial_only=true`, con il proprio client nella tabella privata `editorial_members`. Il percorso CLI corrente resta riservato all’identità operatore esistente. L’invito precedente non costituisce un login editoriale verificato.
 
+## Verifica dell'account prima dell'attivazione
+
+Nel profilo ChatGPT che ospita Antonino, verificare la disponibilità degli strumenti MCP personalizzati di scrittura e dell'interfaccia di approvazione. La guida OpenAI indica che il piano Pro ha accesso personalizzato di sola lettura e riserva il supporto MCP completo a Business ed Enterprise/Edu. La verifica riguarda l'account effettivo e precede ogni modifica in produzione. Non cambiare piano per questo collaudo.
+
 ## Attivazione dopo l’approvazione
 
 - Preparare l’asset WASM dalla dipendenza npm fissata nel lockfile con `npm ci` e `node tools/prepare_antonino_wasm.mjs`. Serve il packaging CLI con Docker per includere `static_files`. Impostare `ANTONINO_PUBLIC_KEY` alla chiave pubblicabile del Ricettario e configurare eventuali host ufficiali di download dei file consentiti, solo se emersi nel collaudo ChatGPT.
