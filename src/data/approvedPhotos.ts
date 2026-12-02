@@ -16,6 +16,6 @@ export function approvedPhoto(slug: string, title: {it: string; en: string}): Re
   return {
     image: `${path}.webp`, thumbnail: `${path}-thumb.webp`, imageWidth: width,
     imageAlt: title,
-    imageCredit: pair('Immagine generata e approvata', 'Generated and approved image'),
+    imageCredit: pair('', ''),
   }
 }

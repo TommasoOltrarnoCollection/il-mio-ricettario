@@ -311,7 +311,7 @@ main {
   padding-block: 10px;
 }
 
-.muted,.results-count,.recipe-deck,.recipe-facts,.card-meta,.step-duration,.sort-control,figcaption {
+.muted,.results-count,.recipe-deck,.recipe-facts,.card-meta,.step-duration,.sort-control {
   color: var(--muted);
 }
 
@@ -630,11 +630,6 @@ select {
   aspect-ratio: 1.24;
   object-fit: cover;
   border-radius: var(--radius);
-}
-
-figcaption {
-  font-size: .78rem;
-  margin-top: 7px;
 }
 
 .recipe-intro {
