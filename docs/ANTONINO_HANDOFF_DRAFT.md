@@ -1,5 +1,30 @@
 # Draft instructions for Antonino — proposal only
 
+## F4 replacement candidate — 2 December 2026
+
+The legacy CLI rehearsal below records F3 only. For F4, use the dedicated
+OAuth MCP endpoint `https://cmcsbartuhsbruzqccfx.supabase.co/functions/v1/antonino`
+after its approved deployment and connection in Antonino's ChatGPT project.
+It is **not live yet**. The project instructions proposed for owner approval
+are maintained separately from this repository; no persistent agent instruction
+has been changed.
+
+The MCP exposes `list_recipes`, `search_recipes`, `read_recipe`,
+`read_staged_edit`, `save_recipe`, `stage_recipe_edit`, `publish_staged_edit`,
+`upload_photo`, `recipe_history`, and `restore_recipe`. A published recipe edit
+must be staged, previewed, and approved before publication; its live version
+remains unchanged while staged. Every mutation uses a request UUID and current
+revision, and the same UUID must be reused only for an identical retry.
+
+Generated high resolution originals belong in the authorized private Drive
+photo archive; the MCP uploads optimized full and thumb WebP to private
+Storage. Check both destinations before reporting archival completion. The
+editorial identity uses the user's OAuth session and RLS, never a service key.
+Production migration, role grant, OAuth setup, function and Pages deployment,
+ChatGPT connection, and project instruction changes require owner approval.
+
+---
+
 These instructions do not alter Antonino's official project instructions.
 
 1. Accept a request to create or change a recipe; look up the existing slug,
