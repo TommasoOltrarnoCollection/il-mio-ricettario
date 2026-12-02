@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-const root = new Set(['CNAME', 'assets', 'index.html', 'manifest.webmanifest', 'sw.js']);
+const root = new Set(['CNAME', 'assets', 'index.html', 'manifest.webmanifest', 'oauth', 'sw.js']);
 assert.deepEqual(new Set(await readdir('dist')), root);
+assert.deepEqual(new Set(await readdir('dist/oauth/consent')), new Set(['index.html']));
 assert.equal(await readFile('dist/CNAME', 'utf8'), await readFile('CNAME', 'utf8'));
 
 const assets = await readdir('dist/assets', {recursive:true, withFileTypes:true});

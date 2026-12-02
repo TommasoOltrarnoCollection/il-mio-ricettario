@@ -98,7 +98,8 @@ async function prunePhotos(config: PublicConfig, recipes: Recipe[]): Promise<voi
     if (!await globalThis.caches?.has(photoCacheName)) return
     const cache = await caches.open(photoCacheName)
     const allowed = new Set(recipes.flatMap(recipe => [recipe, ...(recipe.additionalPhotos ?? [])]
-      .filter(photo => photo.image).map(photo => photoKey(config.url, photo.image, recipe.revision))))
+      .flatMap(photo => [photo.image, photo.thumbnail].filter((path): path is string => !!path && storagePhotoPath(path))
+        .map(path => photoKey(config.url, path, recipe.revision)))))
     const prefix = config.url + photoPrefix
     await Promise.all((await cache.keys()).filter(key => key.url.startsWith(prefix) && !allowed.has(key.url)).map(key => cache.delete(key)))
   } catch { /* Optional cache may be unavailable in private browsing. */ }
@@ -144,6 +145,23 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
     }
     const recipes = unpack(records)
     if (offlineSelected(storage)) await prunePhotos(config, recipes)
+    if (offlineSelected(storage)) {
+      const photos = recipes.flatMap(recipe => [recipe, ...(recipe.additionalPhotos ?? [])]
+        .flatMap(photo => [photo.image, photo.thumbnail].filter((path): path is string => !!path && storagePhotoPath(path))
+          .map(path => ({path, revision:recipe.revision}))))
+      let next = 0
+      void Promise.all(Array.from({length:Math.min(4, photos.length)}, async () => {
+        while (next < photos.length && offlineSelected(storage)) {
+          const {path, revision} = photos[next++]
+          try {
+            const cache = await globalThis.caches?.open(photoCacheName)
+            if (!await cache?.match(photoKey(config.url, path, revision)))
+              await readPhoto(config, path, revision, signal ?? new AbortController().signal, request)
+          }
+          catch { /* Individual optional photo may be unavailable. */ }
+        }
+      }))
+    }
     return {recipes, source:'published', offlineAvailable}
   } catch (error) {
     checkCancelled(signal)

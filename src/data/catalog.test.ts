@@ -84,6 +84,16 @@ describe('Brace catalog', () => {
     expect(loaves.servings).toBeNull()
     expect(loaves.yieldLabel.en).toBe('Original (IT) · 2 pagnotte')
   })
+  it('uses a published Storage WebP and its responsive variant for a newly authored recipe', () => {
+    const path = 'author/new-photo-full.webp'
+    const recipe = mapPublishedRow({...published(),recipe_photos:[
+      {ordinal:0,object_path:path,provenance:'generated',alt_it:'Piatto finito',alt_en:'Finished dish'},
+    ]})!
+    expect(recipe.image).toBe(path)
+    expect(recipe.thumbnail).toBe('author/new-photo-thumb.webp')
+    expect(recipe.imageAlt).toEqual({it:'Piatto finito',en:'Finished dish'})
+    expect(recipe.imageCredit).toEqual({it:'',en:''})
+  })
   it('issues only projected, paged GETs; caches published rows and resolves only published links', async () => {
     const storage = memory()
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([published()]))

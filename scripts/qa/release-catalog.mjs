@@ -2,8 +2,8 @@
 // never an editor credential or a local demonstration catalogue.
 import { pathToFileURL } from 'node:url';
 
-export function verifyReleaseCatalog(rows, expected = 27) {
-  if (!Array.isArray(rows) || rows.length !== expected) throw new Error(`Expected ${expected} published recipes; received ${Array.isArray(rows) ? rows.length : 'invalid data'}`);
+export function verifyReleaseCatalog(rows, baselineSlugs = []) {
+  if (!Array.isArray(rows) || rows.length < 27) throw new Error('The original 27 published recipes must remain available');
   const ids = new Set();
   const slugs = new Set();
   for (const row of rows) {
@@ -17,6 +17,7 @@ export function verifyReleaseCatalog(rows, expected = 27) {
       throw new Error(`Incomplete bilingual publication: ${row.slug}`);
     }
   }
+  for (const slug of baselineSlugs) if (!slugs.has(slug)) throw new Error(`Original recipe missing: ${slug}`);
   return {count: rows.length, ids: ids.size};
 }
 
@@ -28,10 +29,23 @@ async function main() {
   url.searchParams.set('select', 'id,slug,status,recipe_texts(locale,title,translation_state)');
   url.searchParams.set('status', 'eq.published');
   url.searchParams.set('order', 'id.asc');
-  url.searchParams.set('limit', '28');
-  const response = await fetch(url, {headers:{apikey:key}, redirect:'error', cache:'no-store', signal:AbortSignal.timeout(15000)});
-  if (!response.ok) throw new Error(`Public catalogue unavailable (${response.status})`);
-  const result = verifyReleaseCatalog(await response.json());
+  url.searchParams.set('limit', '100');
+  const rows = [];
+  let cursor = '';
+  while (true) {
+    if (cursor) url.searchParams.set('id', `gt.${cursor}`);
+    const response = await fetch(url, {headers:{apikey:key}, redirect:'error', cache:'no-store', signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error(`Public catalogue unavailable (${response.status})`);
+    const page = await response.json();
+    if (!Array.isArray(page)) throw new Error('Invalid public catalogue');
+    if (!page.length) break;
+    const last = page.at(-1)?.id;
+    if (typeof last !== 'string' || last <= cursor) throw new Error('Invalid catalogue cursor');
+    rows.push(...page); cursor = last;
+  }
+  const {readFile} = await import('node:fs/promises');
+  const baseline = JSON.parse(await readFile(new URL('../../src/data/approved-photos.json', import.meta.url), 'utf8'));
+  const result = verifyReleaseCatalog(rows, Object.keys(baseline));
   console.log(`Release catalogue gate: ${result.count} published bilingual recipes.`);
 }
 

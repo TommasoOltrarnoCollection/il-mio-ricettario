@@ -207,6 +207,15 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
   const photo = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
+  // Only an attached published Storage object can become visible here. Original
+  // photos stay private; the companion WebP is named and authorised as a pair.
+  const uploaded = sorted(row.recipe_photos).flatMap(item => {
+    const path = str(item.object_path)
+    if (!storagePhotoPath(path) || !path.endsWith('-full.webp') ||
+        !str(item.alt_it).trim() || !str(item.alt_en).trim()) return []
+    return [{image:path, thumbnail:path.replace(/-full\.webp$/, '-thumb.webp'),
+      imageAlt:pair(str(item.alt_it),str(item.alt_en)), imageCredit:pair('', '')}]
+  })
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
@@ -214,8 +223,8 @@ export function mapPublishedRow(input: unknown): Recipe | null {
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), servings, yieldLabel: pair(sourceYield, enYield),
     ...(servings !== null && moldDiameter(str(row.info_raw), it) ? {moldDiameterCm: moldDiameter(str(row.info_raw), it)} : {}),
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
-    ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
-    additionalPhotos: [],
+    ...(uploaded[0] ?? photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
+    additionalPhotos: uploaded.slice(1),
     ingredients: groups(items, servings !== null, revision),
     ingredientNotes: pair(italian.ingredientNotes, english.ingredientNotes),
     steps: localizedSteps(italian.steps, english.steps),
