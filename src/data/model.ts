@@ -22,6 +22,8 @@ export interface Ingredient {
   scalable: boolean
   eggCount?: number
   eggKind?: 'whole' | 'yolk'
+  // Exact source line for qualified quantities which cannot be split safely.
+  sourceLine?: Localized
 }
 export interface IngredientGroup { title: Localized; items: Ingredient[] }
 export interface Step { title: Localized; text: Localized; timer: number }
@@ -30,6 +32,7 @@ export interface Nutrition { per100g?: Nutrients; perServing?: Nutrients; raw?: 
 export interface RecipePhoto {
   image: string
   thumbnail?: string
+  imageWidth?: number
   imageAlt: Localized
   imageCredit: Localized
 }
@@ -43,6 +46,7 @@ export interface Recipe extends RecipePhoto {
   minutes: number | null
   servings: number | null
   moldDiameterCm?: number
+  batchUnit?: Localized
   yieldLabel: Localized
   level: Localized
   nutrition: Nutrition | null
@@ -84,6 +88,14 @@ export function formatIngredientQuantity(item: Ingredient, base: number | null, 
   const label = lang === 'it' ? (whole ? (count === 1 ? 'uovo' : 'uova') : (count === 1 ? 'tuorlo' : 'tuorli'))
     : (whole ? (count === 1 ? 'egg' : 'eggs') : (count === 1 ? 'egg yolk' : 'egg yolks'))
   return `${measured} (${count} ${label})`
+}
+
+export function recipeYieldLabel(recipe: Recipe, target: number, lang: Language): string {
+  if (recipe.batchUnit) {
+    const unit = recipe.batchUnit[lang]
+    return `${target.toLocaleString(lang)} ${unit}`
+  }
+  return `${target.toLocaleString(lang)} ${lang === 'it' ? (target === 1 ? 'porzione' : 'porzioni') : (target === 1 ? 'serving' : 'servings')}`
 }
 
 export function scaledMoldServings(recipe: Recipe, diameter: number): number | null {

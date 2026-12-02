@@ -3,6 +3,7 @@ import { loadPublished, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
 import { formatIngredientQuantity, scaledMoldServings, searchRecipes } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
+import { scaleIngredientLine } from './scale'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
 function published(id = 'a') {
@@ -49,7 +50,7 @@ describe('Brace catalog', () => {
     expect(formatIngredientQuantity(flour,4,6,'it')).toBe('750 g')
     expect(formatIngredientQuantity({...flour, amount:0.0001}, 10, 1, 'it')).toBe('0,00001 g')
   })
-  it('maps PR #2 section records, reviewed English Markdown, timing, notes, photos and original nutrition', () => {
+  it('maps reviewed text and rejects unapproved photo rows', () => {
     const recipe = mapPublishedRow(published())!
     expect(recipe.steps).toEqual([{title:{it:'Impasto',en:'Knead'},text:{it:'Impasta la farina.',en:'Knead the flour.'},timer:0}])
     expect(recipe.minutes).toBe(65)
@@ -57,17 +58,37 @@ describe('Brace catalog', () => {
     expect(recipe.nutrition?.raw?.en).toContain('300 kcal')
     expect(recipe.nutrition?.per100g).toEqual({kcal:100})
     expect(recipe.nutrition?.perServing).toEqual({kcal:300})
-    expect(recipe.imageCredit.it).toBe('Fotografia reale')
+    expect(recipe.image).toBe('')
     expect(recipe.ingredients[0].items[0].id).toBe('2/0')
     expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'en')).toBe('525 g')
     expect(recipe.ingredients[0].items[1].name.en).toBe('Salt — to taste')
     const ambiguous = published()
     ambiguous.recipe_ingredients[1].text_it = 'Farina – 350 g circa'
-    expect(mapPublishedRow(ambiguous)?.ingredients[0].items[0].scalable).toBe(false)
+    const qualified = mapPublishedRow(ambiguous)!.ingredients[0].items[0]
+    expect(qualified.sourceLine?.it).toBe('Farina – 350 g circa')
+    expect(scaleIngredientLine(qualified.sourceLine!.it,4,6,'it')).toBe('Farina – 525 g circa')
     expect(mapPublishedRow({...published(),status:'draft'})).toBeNull()
     const pending = published()
     pending.recipe_texts[1].translation_state = 'pending'
     expect(mapPublishedRow(pending)).toBeNull()
+  })
+  it('only serves a versioned approved photo even if a database photo row is present', () => {
+    const source = {...published(), slug:'carbonara', recipe_photos:[
+      {ordinal:0, object_path:'author/unapproved.webp', alt_it:'Altro', alt_en:'Other', provenance:'generated'},
+    ]}
+    const recipe = mapPublishedRow(source)!
+    expect(recipe.image).toMatch(/assets\/approved\/carbonara-b85a2ca2\.webp$/)
+    expect(recipe.thumbnail).toMatch(/assets\/approved\/carbonara-b85a2ca2-thumb\.webp$/)
+    expect(recipe.additionalPhotos).toEqual([])
+  })
+  it('scales numeric source lines even if a one-language parser failed', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Alloro – 2 foglie',text_en:'Bay leaves – 2',quantity:'2',unit:'foglie',scalable:true},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Scorza di limone – 1 limone',text_en:'Lemon zest – zest of 1 lemon',quantity:'1',unit:'limone',scalable:true},
+    ]
+    const items = mapPublishedRow(source)!.ingredients[0].items
+    expect(items.map(item => item.sourceLine?.it)).toEqual(['Alloro – 2 foglie','Scorza di limone – 1 limone'])
   })
   it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
     const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
@@ -103,7 +124,7 @@ describe('Brace catalog', () => {
     expect((await loadPublished(config,undefined,vi.fn<typeof fetch>().mockResolvedValue(Response.json([])),storage)).recipes).toEqual([])
     expect((await loadPublished(config,undefined,offline,storage)).recipes).toEqual([])
   })
-  it('keeps unresolved citations as source text without a destination and preserves original photo/creation order', async () => {
+  it('keeps unresolved citations and creation order while rejecting unapproved photo rows', async () => {
     const source = {...published('a'), created_at: '2026-01-01', recipe_links: [
       {ordinal: 0, target_recipe_id: 'b', target_title_it: 'Ricetta disponibile'},
       {ordinal: 1, target_recipe_id: 'private-id', target_title_it: 'Citazione nella fonte'},
@@ -116,8 +137,8 @@ describe('Brace catalog', () => {
     const {recipes} = await loadPublished(config, undefined, request, memory())
     expect(recipes.map(recipe => recipe.id)).toEqual(['b', 'a'])
     expect(recipes[1].related).toEqual([{id:'b', sourceTitle:'Ricetta disponibile'}, {id:null, sourceTitle:'Citazione nella fonte'}, {id:null, sourceTitle:'Ancora da collegare'}])
-    expect(recipes[1].image).toBe('author/b.png')
-    expect(recipes[1].additionalPhotos?.[0]).toMatchObject({image:'author/a.png', imageAlt:{en:'Second'}, imageCredit:{en:'Generated image'}})
+    expect(recipes[1].image).toBe('')
+    expect(recipes[1].additionalPhotos).toEqual([])
   })
   it('retains substitutions and tables from imported ingredient sections without duplicating checklist lines', () => {
     const source = published()

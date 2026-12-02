@@ -4,7 +4,8 @@ import { Icon } from './Icon';
 
 export function HomePage({ recipes, lang }: { recipes: readonly Recipe[]; lang: Language }) {
   const it = lang === 'it';
-  const feature = recipes.find(recipe => recipe.slug === 'schiacciata-al-rosmarino' || recipe.title.it.toLowerCase() === 'schiacciata al rosmarino')
+  const feature = recipes.find(recipe => recipe.slug === 'schiacciata-croccante-ad-alta-idratazione-75-metodo-lungo-24h')
+    ?? recipes.find(recipe => recipe.slug === 'schiacciata-al-rosmarino' || recipe.title.it.toLowerCase() === 'schiacciata al rosmarino')
     ?? recipes.find(recipe => recipe.category.id === 'pane-schiacciata' && /^schiacciata\b/i.test(recipe.title.it))
     ?? recipes[0];
   if (!feature) return (

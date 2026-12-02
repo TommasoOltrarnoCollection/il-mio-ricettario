@@ -1,4 +1,5 @@
-import { categories, pair, type IngredientGroup, type Recipe, type RecipePhoto, type Step, type Nutrition, type Nutrients, type Localized } from './model'
+import { categories, pair, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model'
+import { approvedPhoto } from './approvedPhotos'
 
 type Row = Record<string, unknown>
 const object = (value: unknown): Row =>
@@ -107,6 +108,7 @@ function groups(items: Row[], canScale: boolean, revision: number): IngredientGr
     const scalable = Boolean(canScale && item.scalable === true && it && en)
     // An author's name-only fields still need their measured amount at the source yield.
     const showAmount = it && en && (scalable || (it.separate && en.separate))
+    const qualified = !egg && !showAmount && /\s+[–—-]\s+.*\d/u.test(original.it) && /\s+[–—-]\s+.*\d/u.test(original.en)
     target.items.push({
       id: revision + '/' + item.ordinal,
       name: egg?.name ?? (showAmount ? pair(it.name, en.name) : original),
@@ -114,6 +116,7 @@ function groups(items: Row[], canScale: boolean, revision: number): IngredientGr
       unit: egg ? pair('g', 'g') : showAmount ? pair(it.unit, en.unit) : pair('', ''),
       scalable: egg ? true : scalable,
       ...(egg ? {eggCount: egg.count, eggKind: egg.kind} : {}),
+      ...(qualified ? {sourceLine: original, scalable: canScale} : {}),
     })
   }
   return result
@@ -199,27 +202,31 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   const revision = numberValue(row.revision) || 1
   const base = numberValue(row.base_yield)
   const unit = str(row.yield_unit)
-  const servings = base !== null && base > 0 && /^(?:porzion[ei]|person[ae]|servings?|portions?)?$/i.test(unit.trim()) ? base : null
+  const numericYield = /^(?:porzion[ei]|person[ae]|servings?|portions?)?$/i.test(unit.trim())
+  const batch = /^(?:focaccine|teglie 20x30|da 50 g)$/i.test(unit.trim())
+  const servings = base !== null && base > 0 && (numericYield || batch) ? base : null
+  const batchUnit = unit === 'focaccine' ? pair('focaccine', 'small focaccias')
+    : unit === 'teglie 20x30' ? pair('teglie 20 × 30 cm', '20 × 30 cm trays')
+      : unit === 'da 50 g' ? pair('porzioni da 50 g', '50 g servings') : undefined
   const sourceYield = str(row.portions_raw) || [base, unit].filter(v => v !== null && v !== '').join(' ')
   const enYield = tableValue(english.notes, /^(?:portions?|servings?|yield)$/i) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
-  const photos: RecipePhoto[] = sorted(row.recipe_photos)
-    .filter(p => storagePhotoPath(str(p.object_path)) && ['real', 'generated'].includes(str(p.provenance)))
-    .map(p => ({
-      image: str(p.object_path), imageAlt: pair(str(p.alt_it), str(p.alt_en)),
-      imageCredit: p.provenance === 'generated' ? pair('Immagine generata', 'Generated image') : pair('Fotografia reale', 'Real photograph'),
-    }))
+  // Uploaded objects are visible only after their exact paths have been approved in a
+  // versioned asset manifest. For this release the whitelist consists of Drive-derived
+  // local assets only; unreviewed database photo rows must not override them.
+  const photo = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
     id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), servings, yieldLabel: pair(sourceYield, enYield),
     ...(servings !== null && moldDiameter(str(row.info_raw), it) ? {moldDiameterCm: moldDiameter(str(row.info_raw), it)} : {}),
+    ...(batchUnit ? {batchUnit} : {}),
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
-    ...(photos[0] ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
-    additionalPhotos: photos.slice(1),
+    ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
+    additionalPhotos: [],
     ingredients: groups(items, servings !== null, revision),
     ingredientNotes: pair(italian.ingredientNotes, english.ingredientNotes),
     steps: localizedSteps(italian.steps, english.steps),
