@@ -12,7 +12,7 @@ export function showSelectedPan(text: string, recipe: Recipe, diameter: number |
     const linePrefix = original.slice(lineBreak + 1, offset);
     const previousLineStart = lineBreak > 0 ? original.lastIndexOf('\n', lineBreak - 1) + 1 : 0;
     const startsAfterHeading = lineBreak >= 0 && /^[ \t]*#{1,6}[ \t]/.test(original.slice(previousLineStart, lineBreak));
-    const startsListItem = /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+$/.test(linePrefix);
+    const startsListItem = /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+[*_`]*$/.test(linePrefix);
     const context = startsAfterHeading ? linePrefix : prefix.split(/\r?\n[ \t]*\r?\n/).at(-1)!;
     const paragraph = context.replace(/[*_`]/g, '');
     const isPartialSize = !before && !startsListItem &&

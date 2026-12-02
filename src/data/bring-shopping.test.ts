@@ -164,6 +164,8 @@ describe('Bring! shopping export', () => {
       .toBe('Use an 18 cm to\n**22 cm springform pan**.')
     expect(showSelectedPan('## Equipment for 4 –\n22 cm springform pan', recipe, 33, 'en'))
       .toBe('## Equipment for 4 –\n33 cm springform pan')
+    expect(showSelectedPan('- Serves 4\n* **22 cm springform pan**', recipe, 33, 'en'))
+      .toBe('- Serves 4\n* **33 cm springform pan**')
     expect(showSelectedPan('Use a 22 cm springform pan.', recipe, 33, 'en')).toBe('Use a 33 cm springform pan.')
     expect(showSelectedPan('| **Stampo** | 22 cm |', recipe, 33, 'it')).toBe('| **Stampo** | 33 cm |')
     expect(showSelectedPan('| Cake pan | 22 cm |\n| Cooking time | 50 min |', recipe, 33, 'en'))
