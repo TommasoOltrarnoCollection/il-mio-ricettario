@@ -285,6 +285,9 @@ values ('61234567-aaaa-4999-8999-aaaaaaaaaaaa',2,
     "ingredients":[{"ordinal":0,"text_it":"Mele Golden o Renette – 900 g (peso intero)",
       "text_en":"Golden Delicious or Reinette apples – 900 g (whole weight)","quantity":null,"unit":null,"scalable":false}]
   }'::jsonb);
+insert into private.recipe_versions(recipe_id,revision,snapshot)
+select recipe_id,1,jsonb_set(snapshot - 'base_yield','{ingredients,0,text_en}','"Golden apples - 900 g (whole weight)"')
+from private.recipe_versions where recipe_id='61234567-aaaa-4999-8999-aaaaaaaaaaaa' and revision=2;
 set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee","client_id":"61234567-ffff-4fff-8fff-ffffffffffff"}';
 set local role authenticated;
 do $$
@@ -304,22 +307,46 @@ begin
   then raise exception 'edited recipe lost the scaled weight'; end if;
 
   proposal_id := gen_random_uuid();
-  document := jsonb_set(document,'{ingredients,0,scalable}','false');
+  document := jsonb_set(document,'{ingredients,0,quantity}','800');
+  begin
+    perform public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+      'expected_revision',3,'document',document));
+    raise exception 'conflicting apple weight reached approval';
+  exception when sqlstate '22023' then null;
+  end;
+
+  document := jsonb_set(jsonb_set(document,'{ingredients,0,text_it}','"Mele Golden o Renette – 800 g (peso intero)"'),
+    '{ingredients,0,text_en}','"Golden Delicious or Reinette apples – 800 g (whole weight)"');
   proposal := public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
     'expected_revision',3,'document',document));
   perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
-  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and not scalable)
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=800 and scalable)
+  then raise exception 'consistent new weight not saved'; end if;
+
+  proposal_id := gen_random_uuid();
+  document := jsonb_set(document,'{ingredients,0,scalable}','false');
+  proposal := public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+    'expected_revision',4,'document',document));
+  perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=800 and not scalable)
   then raise exception 'explicit editorial lock lost'; end if;
 
   proposal_id := gen_random_uuid();
   proposal := public.editorial('restore',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
-    'expected_revision',4,'revision',2));
+    'expected_revision',5,'revision',2));
   if proposal#>'{document,ingredients,0,quantity}' is distinct from '900'::jsonb
     or proposal#>'{document,ingredients,0,scalable}' is distinct from 'true'::jsonb
   then raise exception 'historical restoration lost the legacy scaled weight'; end if;
   perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
   if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and scalable)
   then raise exception 'approved restore lost the scaled weight'; end if;
+
+  proposal_id := gen_random_uuid();
+  proposal := public.editorial('restore',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+    'expected_revision',6,'revision',1));
+  perform public.editorial('publish',jsonb_build_object('proposal_id',proposal_id,'approval',proposal->>'approval'));
+  if not exists(select 1 from public.recipe_ingredients where recipe_id=recipe and ordinal=0 and quantity=900 and not scalable)
+  then raise exception 'a known weight without a source yield must remain fixed'; end if;
 end $$;
 reset role;
 do $$

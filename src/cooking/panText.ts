@@ -7,9 +7,12 @@ export function showSelectedPan(text: string, recipe: Recipe, diameter: number |
     : /(\b)(\d{2})(\s*cm\s+(?:diameter\s+(?:springform\s+)?pan|springform\s+pan|round\s+(?:cake\s+)?pan)\b)/giu;
   const table = /^(\|\s*[*_]*(?:Stampo|Cake pan)[*_]*\s*\|\s*)(\d{2})(\s*cm\s*\|)/gimu;
   const change = (full: string, before: string, size: string, after: string, offset: number, original: string) => {
-    const lineStart = original.lastIndexOf('\n', offset - 1) + 1;
-    const prefix = original.slice(Math.max(lineStart, offset - 30), offset);
-    const isPartialSize = !before && /\d(?:[.,]|\s*(?:[-–—/×]|\bx|\bby|\bto|\bor)\s*)$/i.test(prefix);
+    const prefix = original.slice(Math.max(0, offset - 30), offset);
+    const linePrefix = prefix.slice(prefix.lastIndexOf('\n') + 1);
+    const startsListItem = /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+$/.test(linePrefix);
+    const paragraph = prefix.split(/\r?\n[ \t]*\r?\n/).at(-1)!;
+    const isPartialSize = !before && !startsListItem &&
+      /\d(?:[.,]|\s*(?:[-–—/×]|\bx|\bby|\bto|\bor)\s*)$/i.test(paragraph);
     return !isPartialSize && Number(size) === recipe.moldDiameterCm ? before + diameter + after : full;
   };
   return text.replace(table, change).replace(mention, change);

@@ -162,8 +162,8 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
     const original = pair(str(item.text_it), str(item.text_en))
     // The original apple cake import leaves this exact whole weight in the text.
     const appleWeight = slug === 'torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci' &&
-      original.it.trim() === 'Mele Golden o Renette – 900 g (peso intero)' &&
-      original.en.trim() === 'Golden Delicious or Reinette apples – 900 g (whole weight)'
+      /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)$/iu.test(original.it.trim()) &&
+      /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
     const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null
     const amount = legacyAppleWeight ? 900 : storedAmount
@@ -216,7 +216,7 @@ export function readPublishedIngredients(input: unknown) {
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
   const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
   const yieldRow = /^(?:portions?|servings?|yield)$/i
-  const information = /\b(?:info(?:rmation)?|yield)\b|^(?:servings?|portions?)$/i
+  const information = /(?:^|\brecipe\s+)info(?:rmation)?\b|\byield\b|^(?:servings?|portions?)$/i
   const explicitYield = sections(en).filter(section => information.test(section.heading.trim()))
     .map(section => tableValue(section.raw, yieldRow)).find(Boolean)
   const englishYield = explicitYield || tableValue(english.notes, yieldRow) ||

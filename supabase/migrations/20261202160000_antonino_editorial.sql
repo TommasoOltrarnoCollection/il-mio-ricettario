@@ -169,6 +169,16 @@ end
 $$;
 revoke all on function private.editorial_duplicate(jsonb,uuid) from public, anon, authenticated;
 
+create function private.editorial_apple_weight(p_text text, p_lang text) returns numeric
+language sql immutable set search_path = ''
+as $$
+  select replace((regexp_match(btrim(p_text),case p_lang
+    when 'it' then '^Mele(?: Golden o Renette)?[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(peso intero\)$'
+    when 'en' then '^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(whole weight\)$'
+    end,'i'))[1],',','.')::numeric
+$$;
+revoke all on function private.editorial_apple_weight(text,text) from public, anon, authenticated;
+
 create function private.editorial_document(p_document jsonb, p_recipe uuid) returns jsonb
 language plpgsql stable set search_path = ''
 as $$
@@ -184,6 +194,16 @@ begin
     jsonb_array_length(coalesce(p_document->'photos','[]')) > 16 or
     jsonb_typeof(coalesce(p_document->'links','[]')) is distinct from 'array'
   then raise exception 'documento editoriale non valido' using errcode='22023'; end if;
+  if p_document->>'slug'='torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci'
+     and exists (
+       select from jsonb_array_elements(p_document->'ingredients') as lines(ingredient)
+       cross join lateral (select (ingredient->>'quantity')::numeric as stored,
+         private.editorial_apple_weight(ingredient->>'text_it','it') as weight_it,
+         private.editorial_apple_weight(ingredient->>'text_en','en') as weight_en) as weight
+       where weight.stored <> weight.weight_it or weight.stored <> weight.weight_en
+         or weight.weight_it <> weight.weight_en
+     )
+  then raise exception 'aggiorna il peso delle mele anche nel testo italiano e inglese' using errcode='22023'; end if;
   for v_photo in select value from jsonb_array_elements(coalesce(p_document->'photos','[]')) loop
     v_path := v_photo->>'object_path';
     -- Revisions may retain photos already attached to this recipe, including legacy ones.
@@ -219,10 +239,11 @@ as $$
     and p_document->>'slug'='torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci'
     and jsonb_typeof(p_document->'ingredients')='array'
   then jsonb_set(p_document,'{ingredients}',coalesce((
-    select jsonb_agg(case when btrim(ingredient->>'text_it')='Mele Golden o Renette – 900 g (peso intero)'
-      and btrim(ingredient->>'text_en')='Golden Delicious or Reinette apples – 900 g (whole weight)'
-      and ingredient->>'quantity' is null
-      then ingredient || '{"quantity":900,"unit":"g","scalable":true}'::jsonb
+    select jsonb_agg(case when private.editorial_apple_weight(ingredient->>'text_it','it')=900
+      and private.editorial_apple_weight(ingredient->>'text_en','en')=900 and ingredient->>'quantity' is null
+      then ingredient || jsonb_build_object('quantity',900,'unit','g','scalable',
+        case when p_document->>'base_yield' ~ '^[0-9]+(\.[0-9]+)?$'
+          then (p_document->>'base_yield')::numeric > 0 else false end)
       else ingredient end order by position)
     from jsonb_array_elements(p_document->'ingredients') with ordinality as items(ingredient,position)
   ),'[]'::jsonb))

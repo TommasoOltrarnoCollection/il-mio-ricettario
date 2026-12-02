@@ -92,7 +92,7 @@ describe('Bring! shopping export', () => {
     expect(html).toContain('350 g Farina 00')
     expect(html).toContain('Cannella – 1–2 pizzichi')
     const en = {...fixture.recipe_texts[1], sections: [
-      {heading: 'Nutrition', level: 2, raw: '## Nutrition\n| Servings | 1 |'},
+      {heading: 'Nutritional Information', level: 2, raw: '## Nutritional Information\n| Servings | 1 |'},
       {heading: 'Recipe Information and Nutrition', level: 2, raw: '## Recipe Information and Nutrition\n| Servings | About 2–3 |'},
     ]}
     const english = await exportRecipe({...fixture, base_yield: null, portions_raw: 'Circa 2–3',
@@ -130,6 +130,10 @@ describe('Bring! shopping export', () => {
         text_en: 'Golden Delicious or Reinette apples – 900 g (whole weight)', scalable: false}]}
     const recipe = mapPublishedRow(source)!
     expect(ingredientLine(recipe.ingredients[0].items[0], recipe, 10, 'it')).toBe('1125 g Mele Golden o Renette (peso intero)')
+    const variant = mapPublishedRow({...source, recipe_ingredients: [
+      {...source.recipe_ingredients[0], text_en: 'Golden apples - 900 g (whole weight)'},
+    ]})!
+    expect(ingredientLine(variant.ingredients[0].items[0], variant, 10, 'en')).toBe('1,125 g Golden apples (whole weight)')
     const later = mapPublishedRow({...source, revision: 3,
       recipe_ingredients: [{...source.recipe_ingredients[0], quantity: null, scalable: false}]})!
     expect(ingredientLine(later.ingredients[0].items[0], later, 10, 'it')).toBe(source.recipe_ingredients[0].text_it)
@@ -154,6 +158,8 @@ describe('Bring! shopping export', () => {
       .toBe('## Equipment for 4\n- 33 cm springform pan')
     expect(showSelectedPan('2 — Stampo da 22 cm di diametro.', recipe, 33, 'it'))
       .toBe('2 — Stampo da 33 cm di diametro.')
+    expect(showSelectedPan('Use an 18 to\n22 cm springform pan.', recipe, 33, 'en'))
+      .toBe('Use an 18 to\n22 cm springform pan.')
     expect(showSelectedPan('Use a 22 cm springform pan.', recipe, 33, 'en')).toBe('Use a 33 cm springform pan.')
     expect(showSelectedPan('| **Stampo** | 22 cm |', recipe, 33, 'it')).toBe('| **Stampo** | 33 cm |')
     expect(showSelectedPan('| Cake pan | 22 cm |\n| Cooking time | 50 min |', recipe, 33, 'en'))
