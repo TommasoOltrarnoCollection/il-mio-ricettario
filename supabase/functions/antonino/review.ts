@@ -20,6 +20,7 @@ button{font:inherit;padding:9px 14px;border:1px solid currentColor;border-radius
 <div id="photos"></div>
 <details><summary>Testo e ingredienti in italiano</summary><pre id="it"></pre></details>
 <details><summary>Testo e ingredienti in inglese</summary><pre id="en"></pre></details>
+<p id="photo-status" role="status" hidden></p>
 <button id="publish" type="button" disabled>Approva e pubblica</button>
 <p id="status" role="status"></p>
 <a id="link" hidden target="_blank" rel="noopener noreferrer">Apri la ricetta pubblicata</a>
@@ -52,7 +53,11 @@ function render(output, metadata) {
     const img = document.createElement('img'); img.src = photo.src; img.alt = photo.alt; return img;
   }));
   el('publish').disabled = !approval || proposal.status !== 'draft' || pending;
-  if (metadata?.previewUnavailable) el('status').textContent = 'Anteprima fotografica indisponibile. Riapri la bozza prima di approvarla.';
+  const photoStatus = metadata?.photoRequired
+    ? 'Mostra una foto in chat e attendi l’approvazione prima di caricarla.'
+    : metadata?.previewUnavailable ? 'Anteprima fotografica indisponibile. Riapri la bozza prima di approvarla.' : '';
+  el('photo-status').textContent = photoStatus;
+  el('photo-status').hidden = !photoStatus;
 }
 function refresh() {
   const host = window.openai;

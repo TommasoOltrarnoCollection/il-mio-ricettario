@@ -63,7 +63,14 @@ export function imageType(bytes: Uint8Array) {
   if (bytes.length >= 24 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) {
     return {mime:'image/jpeg', extension:'jpg', format:MagickFormat.Jpeg}
   }
-  throw new Error('Formati originali ammessi: PNG e JPEG')
+  if (bytes.length >= 24) {
+    const header = new DataView(bytes.buffer,bytes.byteOffset,12)
+    if (header.getUint32(0) === 0x52494646 && header.getUint32(8) === 0x57454250 &&
+        header.getUint32(4,true) + 8 === bytes.length) {
+      return {mime:'image/webp', extension:'webp', format:MagickFormat.WebP}
+    }
+  }
+  throw new Error('Formati originali ammessi: PNG, JPEG e WebP')
 }
 
 export function initializePhotos() {

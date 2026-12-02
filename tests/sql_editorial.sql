@@ -72,9 +72,15 @@ begin
     'photos',jsonb_build_array(
       jsonb_build_object('object_path',folder || '/full.webp','provenance','generated','alt_it','Piatto','alt_en','Dish'),
       jsonb_build_object('object_path',folder || '/thumb.webp','provenance','generated','alt_it','Piatto','alt_en','Dish')));
+  draft := public.editorial('stage',jsonb_build_object('proposal_id',gen_random_uuid(),'document',doc - 'photos'));
+  request := jsonb_build_object('proposal_id',draft->>'proposal_id');
+  if draft->>'status' <> 'draft' or draft->>'approval' is not null or
+     (public.editorial('proposal',request)->>'approval') is not null
+  then raise exception 'text-only draft received a publication approval'; end if;
+  perform public.editorial('discard',request);
   request := jsonb_build_object('proposal_id','61234567-dddd-4ddd-8ddd-dddddddddddd','document',doc);
   draft := public.editorial('stage',request);
-  if draft is distinct from public.editorial('stage',request) or draft->>'status' <> 'draft' or
+  if draft is distinct from public.editorial('stage',request) or draft->>'status' <> 'draft' or draft->>'approval' is null or
      jsonb_array_length(public.editorial('pending','{}')) <> 1 then raise exception 'draft or idempotency failed'; end if;
   if exists(select id from public.recipes where slug='collaudo-antonino-f4') then raise exception 'draft in catalogue'; end if;
   begin

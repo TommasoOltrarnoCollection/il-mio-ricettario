@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { ImageMagick, MagickColors, MagickFormat, MagickImageInfo, MagickReadSettings } from 'npm:@imagemagick/magick-wasm@0.0.46'
 import { handler } from '../supabase/functions/antonino/index.ts'
-import { downloadPhoto, initializePhotos, isFileOrigin, makeDerivatives } from '../supabase/functions/antonino/photos.ts'
+import { downloadPhoto, imageType, initializePhotos, isFileOrigin, makeDerivatives } from '../supabase/functions/antonino/photos.ts'
 
 Deno.test('MCP discovery, tool descriptors and OAuth challenge follow the public gateway', async () => {
   Deno.env.set('SUPABASE_PUBLIC_URL','https://fixture.example')
@@ -65,4 +65,7 @@ Deno.test('trusted file origin checks and real WebP derivatives preserve dimensi
   }
   assert.deepEqual(shape(full),[1440,1080])
   assert.deepEqual(shape(thumb),[480,360])
+  assert.equal(imageType(full).mime,'image/webp')
+  assert.deepEqual(shape((await makeDerivatives(full)).thumb),[480,360])
+  assert.throws(() => imageType(full.subarray(0,full.length - 1)), /Formati originali/)
 })

@@ -333,7 +333,9 @@ begin
     'status',case when v_proposal.discarded_at is not null then 'discarded'
       when v_proposal.published_revision is not null then 'published' else 'draft' end,
     'approval',case when p_action in ('stage','restore','proposal') and v_proposal.discarded_at is null
-      and v_proposal.published_revision is null then v_proposal.approval_secret end);
+      and v_proposal.published_revision is null
+      and (v_proposal.recipe_id is not null or jsonb_array_length(coalesce(v_proposal.document->'photos','[]')) > 0)
+      then v_proposal.approval_secret end);
 end
 $$;
 revoke all on function private.editorial(text,jsonb) from public, anon, authenticated;

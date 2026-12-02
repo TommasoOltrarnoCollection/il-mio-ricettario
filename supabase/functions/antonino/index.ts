@@ -86,6 +86,7 @@ async function proposalResult(client: Supabase, proposal: Record<string, unknown
   const {approval, ...data} = proposal
   const document = data.document as {photos?: Array<z.infer<typeof photoInfo>>} | undefined
   const photos = document?.photos ?? []
+  const photoRequired = data.status === 'draft' && data.recipe_id === null && !photos.length
   const paths = photos.filter(photo => !photo.object_path.endsWith('/full.webp') ||
     !photos.some(other => other.object_path === photo.object_path.replace(/full\.webp$/,'thumb.webp')))
   const previews: Array<{src:string,alt:string}> = []
@@ -100,11 +101,14 @@ async function proposalResult(client: Supabase, proposal: Record<string, unknown
       previews.push({src:'data:' + blob.type + ';base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64'),alt:photo.alt_it})
     }
   }
-  const message = data.status === 'draft'
-    ? 'Bozza salvata. Esamina questa versione e usa il pulsante Approva e pubblica.'
-    : 'Stato della proposta: ' + data.status + '.'
+  const message = photoRequired
+    ? 'Bozza salvata. Mostra una foto in chat e attendi l’approvazione prima di caricarla.'
+    : data.status === 'draft'
+      ? 'Bozza salvata. Esamina questa versione e usa il pulsante Approva e pubblica.'
+      : 'Stato della proposta: ' + data.status + '.'
   return result(z.json().parse(data),message,{
-    ...(typeof approval === 'string' && !previewUnavailable ? {approval} : {}),previews,previewUnavailable,
+    ...(typeof approval === 'string' && !previewUnavailable && !photoRequired ? {approval} : {}),
+    previews,previewUnavailable,photoRequired,
   })
 }
 
@@ -155,7 +159,7 @@ async function uploadPhoto(client: Supabase, input: {file:z.infer<typeof useFile
     variants = await makeDerivatives(original)
   } catch (error) {
     const known = error instanceof Error && /^(Usa |File ChatGPT |Foto non |Dimension[ei] |Formati )/.test(error.message)
-    throw new EditorialError(known ? (error as Error).message : 'Non riesco a elaborare questa immagine PNG o JPEG.')
+    throw new EditorialError(known ? (error as Error).message : 'Non riesco a elaborare questa immagine PNG, JPEG o WebP.')
   }
   const originalSha = await checksum(original)
   const key = await checksum(new TextEncoder().encode(input.upload_id + ':' + originalSha))
@@ -217,7 +221,7 @@ function createEditor(client: Supabase | undefined, challenge: string) {
   },authorized(async (client,input) => result(await rpc(client,'pending',input))))
 
   server.registerTool('antonino_upload_photo',{
-    title:'Carica foto privata',description:'Carica un PNG o JPEG allegato in chat o selezionato dalla Libreria e crea due WebP. Attendi la ricevuta e inserisci entrambi i record photos nella bozza. Usa lo stesso upload_id nei retry, un nuovo ID per una nuova fotografia.',
+    title:'Carica foto privata',description:'Carica solo dopo che l’utente ha approvato esplicitamente la singola foto mostrata in chat. Accetta un PNG, JPEG o WebP allegato in chat o selezionato dalla Libreria e crea due WebP. Attendi la ricevuta e inserisci entrambi i record photos nella bozza. Usa lo stesso upload_id nei retry, un nuovo ID per una nuova fotografia.',
     inputSchema:z.object({file:useFile,upload_id:uuid,provenance:z.enum(['real','generated']),alt_it:photoAlt,alt_en:photoAlt}),
     outputSchema,annotations:annotations(false),_meta:{...modelTool,'openai/fileParams':['file']},
   },authorized(async (client,input) => result(await uploadPhoto(client,input))))
