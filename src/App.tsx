@@ -93,7 +93,7 @@ export function App() {
     if (recipe && page === 'kitchen') return <Kitchen key={recipe.id} recipe={recipe} lang={lang} part={step}/>;
     return <section className="page-wrap"><h1>{it ? 'Pagina non trovata' : 'Page not found'}</h1><a className="action secondary" href="#archive">{it ? 'Vai all’archivio' : 'Browse the archive'}</a></section>;
   }
-  return <Shell lang={lang} page={page} onToggleLanguage={changeLanguage} activeTimers={activeTimers} sampleCatalogue={catalog?.source === 'demo'} footerActions={<OfflineTools lang={lang} collectionReady={catalog?.offlineAvailable ?? false} onCatalogChange={() => setAttempt(n => n + 1)}/>}>
+  return <Shell lang={lang} page={page} onToggleLanguage={changeLanguage} activeTimers={activeTimers} sampleCatalogue={catalog?.source === 'demo'} footerActions={<OfflineTools lang={lang} collectionReady={catalog?.offlineAvailable ?? false} publishedRecipes={catalog?.source === 'published' ? catalog.recipes : undefined} onCatalogChange={() => setAttempt(n => n + 1)}/>}>
     {catalog?.source === 'offline' ? <p className="cached-note" role="status">{it ? 'Stai consultando la copia salvata sul dispositivo.' : 'You are reading the copy saved on this device.'}</p> :
       !online && <p className="cached-note" role="status">{it ? 'Sei offline' : 'You are offline'}</p>}
     {screen()}

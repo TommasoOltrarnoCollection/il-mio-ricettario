@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Language } from '../data';
-import { offlineChoiceKey, offlineSelected, removeOfflineCopy } from '../data/catalog';
+import type { Language, Recipe } from '../data';
+import { offlineChoiceKey, offlineSelected, removeOfflineCopy, syncStoragePhotos } from '../data/catalog';
 import { approvedPhotoPaths } from '../data/approvedPhotos';
 import { cookbook } from '../cooking/hooks';
 import './pwa.css';
@@ -33,7 +33,7 @@ async function syncApprovedPhotosOnce() {
   }));
 }
 
-export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: Language; collectionReady: boolean; onCatalogChange: () => void}) {
+export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalogChange}: {lang: Language; collectionReady: boolean; publishedRecipes: readonly Recipe[] | undefined; onCatalogChange: () => void}) {
   const it = lang === 'it';
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -45,6 +45,12 @@ export function OfflineTools({lang, collectionReady, onCatalogChange}: {lang: La
   const [notice, setNotice] = useState('');
   const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   useEffect(() => { if (selected && collectionReady) void syncApprovedPhotos(); }, [selected, collectionReady]);
+  useEffect(() => {
+    if (!selected || !collectionReady || !publishedRecipes) return;
+    const controller = new AbortController();
+    void syncStoragePhotos(publishedRecipes, controller.signal).catch(() => { /* Optional image cache. */ });
+    return () => controller.abort();
+  }, [selected, collectionReady, publishedRecipes]);
   useEffect(() => {
     let live = true;
     const listeners = new AbortController();

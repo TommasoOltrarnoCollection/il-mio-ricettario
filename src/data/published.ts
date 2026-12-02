@@ -1,4 +1,4 @@
-import { categories, pair, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model'
+import { categories, pair, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized, type RecipePhoto } from './model'
 import { approvedPhoto } from './approvedPhotos'
 
 type Row = Record<string, unknown>
@@ -132,6 +132,20 @@ const validPhotoPath = /^[a-z0-9/_-]+\.(?:jpe?g|png|webp|avif)$/
 export function storagePhotoPath(path: string): boolean {
   return validPhotoPath.test(path) && path.split('/').every(Boolean)
 }
+// A published editorial photograph is a pair of immutable WebP derivatives.
+function editorialPhotos(value: unknown): RecipePhoto[] {
+  const entries = sorted(value)
+  const paths = new Set(entries.map(entry => str(entry.object_path)))
+  return entries.flatMap(entry => {
+    const image = str(entry.object_path)
+    const match = /^([a-f0-9-]{36}\/editorial-[a-f0-9]{64})\/full\.webp$/.exec(image)
+    if (!match) return []
+    const thumbnail = match[1] + '/thumb.webp'
+    const imageAlt = pair(str(entry.alt_it), str(entry.alt_en))
+    if (!paths.has(thumbnail) || !imageAlt.it.trim() || !imageAlt.en.trim()) return []
+    return [{image, thumbnail, imageAlt, imageCredit:pair('', '')}]
+  })
+}
 function tableValue(markdown: string, label: RegExp): string {
   for (const line of markdown.split('\n')) {
     const cells = line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.replace(/[*_]/g, '').trim())
@@ -204,19 +218,23 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   const sourceYield = str(row.portions_raw) || [base, unit].filter(v => v !== null && v !== '').join(' ')
   const enYield = tableValue(english.notes, /^(?:portions?|servings?|yield)$/i) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
+  const diameter = moldDiameter(str(row.info_raw), it)
+  const scaleBase = servings ?? (diameter && base === diameter && /^cm$/i.test(unit.trim()) ? 1 : null)
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
-  const photo = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
+  const photos = editorialPhotos(row.recipe_photos)
+  const originalPhoto = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
+  const photo = originalPhoto ?? photos.shift()
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
     id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), servings, yieldLabel: pair(sourceYield, enYield),
-    ...(servings !== null && moldDiameter(str(row.info_raw), it) ? {moldDiameterCm: moldDiameter(str(row.info_raw), it)} : {}),
+    ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
     ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
-    additionalPhotos: [],
-    ingredients: groups(items, servings !== null, revision),
+    additionalPhotos: photos,
+    ingredients: groups(items, scaleBase !== null, revision),
     ingredientNotes: pair(italian.ingredientNotes, english.ingredientNotes),
     steps: localizedSteps(italian.steps, english.steps),
     nutrition: readNutrition(raw), notes: pair(italian.notes, english.notes), related,

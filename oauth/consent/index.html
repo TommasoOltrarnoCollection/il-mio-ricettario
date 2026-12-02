@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Collega Antonino · Il mio ricettario</title>
+  <style>
+    body { font: 1rem system-ui; color: #24211e; background: #f9f5ef; margin: 0; }
+    main { max-width: 32rem; margin: 8vh auto; padding: 1.5rem; }
+    label { display: grid; gap: .35rem; margin: 1rem 0; }
+    input, button { font: inherit; padding: .65rem; border-radius: .4rem; border: 1px solid #66594f; }
+    button { background: #fff; color: inherit; margin-right: .4rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Collega Antonino</h1>
+    <p>Accedi con l’identità editoriale del Ricettario che ti è stata assegnata.</p>
+    <form id="login" method="post">
+      <label>Email <input id="email" type="email" autocomplete="username" required></label>
+      <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+      <button id="submit" type="submit" disabled>Accedi</button>
+    </form>
+    <section id="consent" hidden>
+      <p>Antonino potrà leggere le ricette, preparare bozze e gestire le foto. La pubblicazione richiede la tua approvazione della singola bozza.</p>
+      <button id="approve" type="button">Collega Antonino</button>
+      <button id="deny" type="button">Annulla</button>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+  <script type="module" src="/src/editorial/consent.ts"></script>
+</body>
+</html>

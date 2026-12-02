@@ -19,7 +19,7 @@ const projection = [
   'recipe_texts(locale,title,description,translation_state,sections,translated_markdown)',
   'recipe_ingredients(ordinal,group_it,group_en,text_it,text_en,quantity,unit,scalable)',
   'recipe_links!recipe_links_recipe_id_fkey(ordinal,target_recipe_id,target_title_it)',
-  'recipe_photos(ordinal,object_path,provenance,alt_it,alt_en)',
+  'recipe_photos(ordinal,object_path,alt_it,alt_en)',
 ].join(',')
 
 class ResponseError extends Error {
@@ -93,12 +93,32 @@ const photoCacheName = 'ricettario.public-photos.v1'
 const photoPrefix = '/storage/v1/object/authenticated/recipe-photos/'
 const photoKey = (origin: string, path: string, revision: number) => origin + photoPrefix + path + '?revision=' + revision
 
+function storagePhotos(recipes: readonly Recipe[]) {
+  return recipes.flatMap(({revision, ...recipe}) => [recipe, ...(recipe.additionalPhotos ?? [])]
+    .flatMap(photo => [photo.image, photo.thumbnail].filter((path): path is string => !!path && storagePhotoPath(path))
+      .map(path => ({path, revision}))))
+}
+
+export async function syncStoragePhotos(recipes: readonly Recipe[], signal: AbortSignal) {
+  const config = publicConfig()
+  if (!config || !offlineSelected() || !globalThis.caches) return
+  const pending = storagePhotos(recipes)
+  const cache = await caches.open(photoCacheName)
+  let next = 0
+  await Promise.all(Array.from({length:Math.min(4, pending.length)}, async () => {
+    while (next < pending.length && !signal.aborted && offlineSelected()) {
+      const {path, revision} = pending[next++]
+      if (await cache.match(photoKey(config.url, path, revision))) continue
+      try { await readPhoto(config, path, revision, signal) } catch { /* Optional image. */ }
+    }
+  }))
+}
+
 async function prunePhotos(config: PublicConfig, recipes: Recipe[]): Promise<void> {
   try {
     if (!await globalThis.caches?.has(photoCacheName)) return
     const cache = await caches.open(photoCacheName)
-    const allowed = new Set(recipes.flatMap(recipe => [recipe, ...(recipe.additionalPhotos ?? [])]
-      .filter(photo => photo.image).map(photo => photoKey(config.url, photo.image, recipe.revision))))
+    const allowed = new Set(storagePhotos(recipes).map(({path, revision}) => photoKey(config.url, path, revision)))
     const prefix = config.url + photoPrefix
     await Promise.all((await cache.keys()).filter(key => key.url.startsWith(prefix) && !allowed.has(key.url)).map(key => cache.delete(key)))
   } catch { /* Optional cache may be unavailable in private browsing. */ }
@@ -185,7 +205,7 @@ export async function readPhoto(config: PublicConfig, path: string, revision: nu
       const blob = await response.blob()
       checkCancelled(readSignal)
       // Store decoded response bytes only, without headers or authorization parameters.
-      try { await cache?.put(key, new Response(blob)) } catch { /* Display even when the cache is full. */ }
+      try { if (offlineSelected()) await cache?.put(key, new Response(blob)) } catch { /* Display even when the cache is full. */ }
       return blob
     })
   } catch (error) {

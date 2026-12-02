@@ -122,6 +122,19 @@ describe('Brace catalog', () => {
     expect(recipes[1].image).toBe('')
     expect(recipes[1].additionalPhotos).toEqual([])
   })
+  it('requires both public WebP variants and keeps the original unscaled pan label', () => {
+    const folder = '61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa/editorial-' + 'a'.repeat(64)
+    const photo = {ordinal:0,object_path:folder + '/full.webp',alt_it:'Una pagnotta',alt_en:'A loaf',provenance:'generated'}
+    const source = {...published(),base_yield:22,yield_unit:'cm',portions_raw:'22 cm',info_raw:'| Stampo | 22 cm |'}
+    expect(mapPublishedRow({...source,recipe_photos:[photo]})?.image).toBe('')
+    const recipe = mapPublishedRow({...source, recipe_photos:[photo,{...photo,ordinal:1,object_path:folder + '/thumb.webp'}]})!
+    expect(recipe.image).toBe(folder + '/full.webp')
+    expect(recipe.thumbnail).toBe(folder + '/thumb.webp')
+    expect(recipe.imageAlt.en).toBe('A loaf')
+    expect(recipe.servings).toBeNull()
+    expect(recipe.moldScaleBase).toBe(1)
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],recipe.moldScaleBase!,scaledMoldServings(recipe,33),'it')).toBe('787,5 g')
+  })
   it('retains substitutions and tables from imported ingredient sections without duplicating checklist lines', () => {
     const source = published()
     source.recipe_texts[0].sections = [{level:2, heading:'INGREDIENTI', raw:'## INGREDIENTI\n'},

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,9 +48,22 @@ const approved = {
   recipe_texts: recipe.recipe_texts.map(text => ({...text, title: 'Carbonara'})),
 };
 
+const editorialFolder = '61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa/editorial-' + 'a'.repeat(64);
+const editorial = {
+  ...recipe, id:'99999999-9999-4999-8999-999999999999', slug:'gnocchi-dinamici', category:'primi',
+  created_at:'2026-02-01', recipe_links: [],
+  recipe_texts: recipe.recipe_texts.map(text => ({...text, title:text.locale === 'it' ? 'Gnocchi dinamici' : 'Dynamic gnocchi'})),
+  recipe_photos: ['full','thumb'].map((kind,ordinal) => ({ordinal,
+    object_path:editorialFolder + '/' + kind + '.webp',alt_it:'Gnocchi al piatto',alt_en:'Plated gnocchi'})),
+};
+const variantFixture = 'public/assets/approved/carbonara-' + approvedManifest.carbonara.sourceSha256.slice(0,8);
+const fullBytes = await readFile(join(root,variantFixture + '.webp'));
+const thumbBytes = await readFile(join(root,variantFixture + '-thumb.webp'));
+
 const work = await mkdtemp(join(tmpdir(), 'brace-published-'));
 const dist = join(work, 'dist');
 const seen = [];
+let editorialMode = false;
 let catalogMode = 'published';
 const api = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
@@ -70,7 +83,11 @@ const api = createServer((req, res) => {
       return;
     }
     res.writeHead(200, {'Content-Type': 'application/json'})
-      .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion, approved]));
+      .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion, approved, ...(editorialMode ? [editorial] : [])]));
+  } else if (editorialMode && url.pathname === '/storage/v1/object/authenticated/recipe-photos/' + editorialFolder + '/full.webp') {
+    res.writeHead(200,{'Content-Type':'image/webp'}).end(fullBytes);
+  } else if (editorialMode && url.pathname === '/storage/v1/object/authenticated/recipe-photos/' + editorialFolder + '/thumb.webp') {
+    res.writeHead(200,{'Content-Type':'image/webp'}).end(thumbBytes);
   } else {
     res.writeHead(404).end();
   }
@@ -95,7 +112,10 @@ try {
   const appURL = 'http://127.0.0.1:' + app.httpServer.address().port;
   const mobile = process.env.BRACE_QA_BROWSER === 'webkit';
   browser = mobile ? await webkit.launch() : await chromium.launch({channel: process.env.PLAYWRIGHT_CHROME_CHANNEL});
-  const context = await browser.newContext(mobile ? devices['iPhone 13'] : {viewport: {width: 820, height: 1180}});
+  const device = process.env.BRACE_QA_DEVICE || (mobile ? 'iPhone 13' : 'Desktop Chrome');
+  const {defaultBrowserType, ...profile} = devices[device];
+  assert.ok(defaultBrowserType, 'Known Playwright device');
+  const context = await browser.newContext(profile);
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(90_000);
   const brace = expect.configure({timeout: 60_000});
@@ -206,13 +226,38 @@ try {
     await brace(heading).toHaveText('Rosemary focaccia');
     await checkUnapprovedPhoto();
   }
+  if (!stackURL) {
+    // Simulate a publication added after the initial catalog and service worker were loaded.
+    editorialMode = true;
+    await page.goto(appURL + '/#home');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
+    await page.goto(appURL + '/#archive/primi');
+    await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
+    await page.goto(appURL + '/#recipe/' + editorial.slug);
+    await brace(heading).toHaveText('Dynamic gnocchi');
+    const editorialImage = page.locator('.recipe-hero img').and(page.getByRole('img',{name:'Plated gnocchi'}));
+    await brace(editorialImage).toBeVisible();
+    await editorialImage.evaluate(image => image.decode());
+    await page.waitForFunction(folder => {
+      return caches.open('ricettario.public-photos.v1').then(async cache =>
+        (await cache.keys()).filter(key => key.url.includes(folder)).length === 2);
+    },editorialFolder);
+    await context.setOffline(true);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await brace(heading).toHaveText('Dynamic gnocchi');
+    await brace(editorialImage).toBeVisible();
+    await editorialImage.evaluate(image => image.decode());
+    assert.ok(seen.some(request => request.path.endsWith(editorialFolder + '/thumb.webp')));
+    assert.ok(seen.some(request => request.path.endsWith(editorialFolder + '/full.webp')));
+  }
   await context.setOffline(true);
   await page.goto(appURL + '/#privacy');
   await brace(page.getByRole('heading', {name:'Privacy and cookies'})).toBeVisible();
   await brace(page.getByRole('link', {name:'info@oltrarnocollection.it'})).toBeVisible();
   assert.deepEqual(await context.cookies(), []);
   assert.deepEqual([...requestedOrigins].sort(), [...new Set([new URL(appURL).origin, apiURL])].sort());
-  console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${mobile ? 'iPhone WebKit' : 'Chromium'}): anonymous catalog, approved-photo gate, offline deep link and English kitchen.`);
+  console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${device + (mobile ? ' WebKit' : ' Chromium')}): anonymous catalog, approved-photo gate, offline deep link and English kitchen.`);
 
 } finally {
   await browser?.close();

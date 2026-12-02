@@ -2,6 +2,8 @@
 # Run from the repository root. Only the temporary project's containers are used.
 set -euo pipefail
 umask 077
+node tools/prepare_antonino_wasm.mjs
+npx --yes --package deno@2.9.6 deno test --no-lock --allow-read --allow-env tests/antonino_edge_test.ts
 work=$(mktemp -d)
 project="brace-f3-$(basename "$work" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
 cleanup() {
@@ -38,6 +40,7 @@ supabase status --workdir "$work" -o env >"$work/stack.env"
   . "$work/stack.env"
   [[ "$API_URL" == "http://127.0.0.1:58421" && "$DB_URL" == *@127.0.0.1:58422/* ]]
   export API_URL DB_URL ANON_KEY SERVICE_ROLE_KEY LOCAL_TEST_STATE="$work/fixture.json"
+  psql -X -v ON_ERROR_STOP=1 "$DB_URL" -f tests/sql_editorial.sql
   python3 tests/full_stack.py create
 )
 # The frontend receives only anonymous credentials.

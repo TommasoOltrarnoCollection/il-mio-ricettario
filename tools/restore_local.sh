@@ -43,6 +43,8 @@ order = ["auth.users", "auth.identities", "public.recipes", "private.recipe_auth
          "public.recipe_texts", "public.recipe_ingredients", "public.recipe_links",
          "public.recipe_photos", "private.recipe_sources", "private.recipe_versions",
          "private.recipe_requests"]
+legacy = order.copy()
+order += ["private.editorial_members", "private.editorial_proposals"]
 rows = {}
 for line in toc.splitlines():
     fields = line.split()
@@ -55,7 +57,7 @@ for line in toc.splitlines():
     elif schema in {"public","private"}:
         sys.exit("archive contains application tables outside this recovery plan")
 present = [name for name in order if name in rows]
-if present not in (order, order[:2]):
+if present not in (order, legacy, order[:2]):
     sys.exit("expected complete recipe schema or pre-migration archive, and managed Auth identity tables")
 manifest = json.loads((bundle / "objects" / "manifest.json").read_text())
 bucket_exists = manifest.get("bucket_exists", bool(manifest["objects"]) or "public.recipes" in rows)
