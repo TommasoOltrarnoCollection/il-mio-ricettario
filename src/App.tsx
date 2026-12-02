@@ -62,9 +62,9 @@ export function App() {
   }, [attempt]);
   useEffect(() => {
     document.documentElement.lang = lang;
-    const names: Record<string, string> = {home: 'Il mio ricettario', archive: it ? 'Archivio' : 'Archive', categories: it ? 'Categorie' : 'Categories', favorites: it ? 'Preferiti' : 'Favorites', search: it ? 'Cerca' : 'Search', kitchen: it ? 'Modalità cucina' : 'Kitchen mode', timers: it ? 'Timer' : 'Timers', privacy: it ? 'Privacy e cookie' : 'Privacy and cookies'};
+    const names: Record<string, string> = {archive: it ? 'Archivio' : 'Archive', categories: it ? 'Categorie' : 'Categories', favorites: it ? 'Preferiti' : 'Favorites', search: it ? 'Cerca' : 'Search', kitchen: it ? 'Modalità cucina' : 'Kitchen mode', timers: it ? 'Timer' : 'Timers', privacy: it ? 'Privacy e cookie' : 'Privacy and cookies'};
     const title = page === 'recipe' ? recipe?.title[lang] : names[page];
-    document.title = title && page !== 'home' ? `${title} · Il mio ricettario` : 'Il mio ricettario';
+    document.title = title ? `${title} · Oltrarno Ricette` : 'Oltrarno Ricette';
   }, [lang, it, page, recipe]);
   useEffect(() => {
     if (hash === previousHash.current) return;

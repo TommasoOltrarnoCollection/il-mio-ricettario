@@ -1,10 +1,9 @@
 {
-  "name": "Il mio ricettario", "short_name": "Ricettario", "lang": "it",
+  "name": "Oltrarno Ricette", "short_name": "Ricette", "lang": "it",
   "description": "Ricette italiane e inglesi da consultare anche offline.",
   "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#181719", "theme_color": "#181719",
   "icons": [
-    {"src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "assets/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {"src": "assets/oltrarno-ricette-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "assets/oltrarno-ricette-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
   ]
 }
