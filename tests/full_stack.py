@@ -196,7 +196,33 @@ def create():
     altered["source_sha256"] = hashlib.sha256(altered["original_markdown"].encode()).hexdigest()
     status, _ = save(altered, publisher_token, revision=1)
     require(status == 403, f"original source was mutable: HTTP {status}")
-    require(sql("select count(*) from private.recipe_versions") == "3", "revision log mismatch")
+    edited = dict(document, it=dict(document["it"], title="Prova locale aggiornata"))
+    stage_id = str(uuid.uuid4())
+    status, _ = http("/rest/v1/rpc/stage_recipe_edit", token=second_token, method="POST",
+                     body={"p_id": rid, "p_document": edited, "p_expected_revision": 2, "p_request_id": stage_id})
+    require(status == 403, "unprivileged author staged a published edit")
+    status, _ = http("/rest/v1/rpc/stage_recipe_edit", token=author_token, method="POST",
+                     body={"p_id": rid, "p_document": edited, "p_expected_revision": 2, "p_request_id": stage_id})
+    require(status == 200, f"staging failed: {status}")
+    status, staged = http("/rest/v1/rpc/staged_recipe_edit", token=author_token, method="POST", body={"p_id": rid})
+    require(status == 200 and staged["document"]["it"]["title"] == "Prova locale aggiornata", "staged readback failed")
+    status, live = http("/rest/v1/recipe_texts?select=title&recipe_id=eq." + rid + "&locale=eq.it")
+    require(status == 200 and live[0]["title"] == "Prova locale", "staged edit changed live publication")
+    publish_id = str(uuid.uuid4())
+    args = {"p_id": rid, "p_stage_request_id": stage_id, "p_publish_request_id": publish_id}
+    status, published = http("/rest/v1/rpc/publish_staged_edit", token=author_token, method="POST", body=args)
+    require(status == 200 and published[0]["saved_revision"] == 3, f"staged publication failed: {status} {published!r}")
+    status, retry = http("/rest/v1/rpc/publish_staged_edit", token=author_token, method="POST", body=args)
+    require(status == 200 and retry == published, "publication retry was not idempotent")
+    status, live = http("/rest/v1/recipe_texts?select=title&recipe_id=eq." + rid + "&locale=eq.it")
+    require(status == 200 and live[0]["title"] == "Prova locale aggiornata", "published edit not visible")
+    restore_args = {"p_id": rid, "p_target_revision": 2, "p_expected_revision": 3,
+                    "p_request_id": str(uuid.uuid4())}
+    status, restored_revision = http("/rest/v1/rpc/restore_recipe", token=author_token, method="POST", body=restore_args)
+    require(status == 200 and restored_revision[0]["saved_revision"] == 4, f"restore failed: {status} {restored_revision!r}")
+    status, live = http("/rest/v1/recipe_texts?select=title&recipe_id=eq." + rid + "&locale=eq.it")
+    require(status == 200 and live[0]["title"] == "Prova locale", "restored revision not visible")
+    require(sql("select count(*) from private.recipe_versions") == "5", "revision log mismatch")
     with open(os.environ["LOCAL_TEST_STATE"], "w", encoding="utf-8") as out:
         json.dump({"recipe_id": rid, "author_id": author, "publisher_id": publisher,
                    "second_author_id": second_author,
@@ -213,7 +239,7 @@ def restored():
     status, response = http("/rest/v1/recipes?select=id,revision,status", token=token)
     require(status == 200 and len(response) == 1 and response[0]["id"] == state["recipe_id"], "recipe restore mismatch")
     require(sql("select count(*) from private.recipe_authors") == "3", "author ACL rows not restored")
-    require(sql("select count(*) from private.recipe_versions") == "3", "version history not restored")
+    require(sql("select count(*) from private.recipe_versions") == "5", "version history not restored")
     require(sql("select count(*) from private.recipe_sources") == "1", "immutable source not restored")
     require(sql("select count(*) from pg_policies where schemaname='public' and tablename='recipes'") == "1", "RLS policy missing")
     status, rows = http("/rest/v1/recipes?select=id")
