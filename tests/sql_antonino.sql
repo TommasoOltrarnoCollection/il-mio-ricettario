@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 -- Executed after sql_security in disposable PostgreSQL only.
+insert into auth.users(id) values ('33333333-3333-4333-8333-333333333333');
 insert into private.recipe_authors(user_id,can_publish)
 values ('33333333-3333-4333-8333-333333333333',true);
 set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';
