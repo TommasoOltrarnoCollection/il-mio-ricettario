@@ -56,6 +56,21 @@ as $$ select private.editorial_consent() $$;
 revoke all on function public.editorial_consent() from public, anon, authenticated;
 grant execute on function public.editorial_consent() to authenticated;
 
+-- A disabled editor may still remove their own grant from a first-party session.
+create function private.editorial_revoke_client() returns uuid
+language sql stable security definer set search_path = ''
+as $$
+  select e.oauth_client_id from private.editorial_members e
+  where e.user_id=auth.uid() and auth.jwt()->>'client_id' is null
+$$;
+revoke all on function private.editorial_revoke_client() from public, anon, authenticated;
+grant execute on function private.editorial_revoke_client() to authenticated;
+create function public.editorial_revoke_client() returns uuid
+language sql stable security invoker set search_path = ''
+as $$ select private.editorial_revoke_client() $$;
+revoke all on function public.editorial_revoke_client() from public, anon, authenticated;
+grant execute on function public.editorial_revoke_client() to authenticated;
+
 -- Keep the existing operator API compatible. Sandbox the integration identity even if
 -- presented with a first-party session or a token minted for a different OAuth client.
 alter function private.save_recipe(jsonb,integer,boolean,uuid) rename to save_recipe_core;

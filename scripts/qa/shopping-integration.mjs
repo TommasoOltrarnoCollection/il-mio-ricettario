@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 const catalog = 'https://catalog.example'
 process.env.VITE_SUPABASE_URL = catalog
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_shoppingfixture'
+process.env.VITE_BRING_IMPORT_VERIFIED = '1'
 
 const recipe = {
   id: '6012913e-25df-40d1-a871-c1f825613a63',
@@ -55,7 +56,8 @@ try {
           access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600,
           token_type: 'bearer', user: {id: recipe.id, email_confirmed_at: '2026-01-01T00:00:00Z'},
         })
-        if (pathname === '/rest/v1/rpc/editorial_consent') return answer(editorClient)
+        if (pathname === '/rest/v1/rpc/editorial_consent') return answer(null)
+        if (pathname === '/rest/v1/rpc/editorial_revoke_client') return answer(editorClient)
         if (pathname === '/auth/v1/user/oauth/grants' && method === 'DELETE') {
           revocations.push(searchParams.get('client_id'))
           return route.fulfill({status: 204, headers})

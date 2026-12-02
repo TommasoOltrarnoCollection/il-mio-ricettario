@@ -56,14 +56,14 @@ function escapeHtml(text: string): string {
 
 export function renderShoppingRecipe(source: Source, selection: ShoppingSelection): string | null {
   const {lang, slug, servings, diameter} = selection
-  const {row, measures, base, unit, ingredients, it, en, revision} = source
+  const {row, measures, yieldLabels, ingredients, it, en, revision} = source
   if (row.slug !== slug || revision !== selection.revision) return null
   if (diameter !== null && !measures.moldDiameterCm) return null
   if (servings !== null && (measures.servings === null || measures.moldDiameterCm)) return null
 
   const pan = diameter ?? measures.moldDiameterCm
   const target = pan === undefined ? servings ?? measures.servings : scaledMoldServings(measures, pan)
-  const items = ingredients.flatMap(group => group.items.map(item => ingredientLine(item, measures, target, lang))).filter(Boolean)
+  const items = ingredients.flatMap(group => group.items.map(item => ingredientLine(item, measures, target, lang, false))).filter(Boolean)
   if (!items.length) return null
   const title = str((lang === 'it' ? it : en).title)
   const recipeUrl = canonicalSite + '#recipe/' + encodeURIComponent(slug)
@@ -71,18 +71,17 @@ export function renderShoppingRecipe(source: Source, selection: ShoppingSelectio
     escapeHtml(title) + '</title><link rel="canonical" href="' + recipeUrl + '"></head>' +
     '<body><main itemscope itemtype="https://schema.org/Recipe"><h1 itemprop="name">' +
     escapeHtml(title) + '</h1><p itemprop="yield"><span itemprop="recipeYield">' +
-    escapeHtml(shoppingYield(measures, target, pan, str(row.portions_raw), base, unit, lang)) + '</span></p><ul>' +
+    escapeHtml(shoppingYield(measures, target, pan, yieldLabels[lang], lang)) + '</span></p><ul>' +
     items.map(item => '<li itemprop="ingredients"><span itemprop="recipeIngredient">' + escapeHtml(item) + '</span></li>').join('') +
     '</ul><a itemprop="url" href="' + recipeUrl + '">' + (lang === 'it' ? 'Apri la ricetta' : 'Open recipe') + '</a></main></body></html>'
 }
 
-function shoppingYield(measures: RecipeMeasures, target: number | null, pan: number | undefined, source: string,
-  base: number | null, unit: string, lang: Language): string {
+function shoppingYield(measures: RecipeMeasures, target: number | null, pan: number | undefined, source: string, lang: Language): string {
   if (pan !== undefined) {
     const people = measures.servings !== null && target !== null ? ' · ' +
       (lang === 'it' ? 'circa ' : 'about ') + yieldLabel(measures, Math.max(1, Math.round(target)), lang) : ''
     return pan + ' cm' + people
   }
   if (target !== null) return yieldLabel(measures, target, lang)
-  return source || [base, unit].filter(value => value !== null && value !== '').join(' ')
+  return source
 }

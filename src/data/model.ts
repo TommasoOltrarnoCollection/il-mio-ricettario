@@ -1,6 +1,6 @@
 import { pair, type IngredientGroup, type Localized, type RecipeMeasures } from '../../supabase/functions/_shared/recipe-ingredients'
 
-export { pair, formatIngredientQuantity, scaledMoldServings } from '../../supabase/functions/_shared/recipe-ingredients'
+export { pair, formatIngredientQuantity, scaledMoldServings, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
 export type { Language, Localized, Ingredient, IngredientGroup } from '../../supabase/functions/_shared/recipe-ingredients'
 
 export interface Category extends Localized { id: string }

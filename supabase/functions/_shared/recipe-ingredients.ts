@@ -20,13 +20,13 @@ export interface RecipeMeasures {
   batchUnit?: {singular: Localized; plural: Localized}
 }
 
-export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language): string {
+export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language, useGrouping?: boolean): string {
   if (item.amount === null) return ''
   const quantity = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.amount * target / base : item.amount
   const precision = quantity > 0 && quantity < 0.0001
     ? {maximumSignificantDigits: 3}
     : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
-  const number = new Intl.NumberFormat(lang, precision).format(quantity)
+  const number = new Intl.NumberFormat(lang, {...precision, useGrouping}).format(quantity)
   const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
   if (item.eggCount === undefined || base === null || target === null) return measured
   const count = item.scalable ? item.eggCount * target / base : item.eggCount
@@ -120,7 +120,7 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
       /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)$/iu.test(original.it.trim()) &&
       /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
-    const legacyAppleWeight = appleWeight && storedAmount === null
+    const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null
     const amount = legacyAppleWeight ? 900 : storedAmount
     const egg = canScale && amount === null ? eggIngredient(original) : null
     const it = amount !== null && parseIngredient(original.it, amount, str(item.unit))
@@ -168,11 +168,15 @@ export function readPublishedIngredients(input: unknown) {
     ...(batchUnit ? {batchUnit} : {}),
     ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
   }
-  return {row, it, en, items, revision, base, unit, measures, ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}
+  const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
+  const englishYield = tableValue(sections(en).map(section => section.raw).join('\n'), /^(?:portions?|servings?|yield)$/i) ||
+    (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
+  return {row, it, en, items, revision, measures, yieldLabels: pair(sourceYield, englishYield),
+    ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}
 }
 
-export function ingredientLine(item: Ingredient, recipe: RecipeMeasures, target: number | null, lang: Language) {
-  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings, target, lang)
+export function ingredientLine(item: Ingredient, recipe: RecipeMeasures, target: number | null, lang: Language, useGrouping?: boolean) {
+  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings, target, lang, useGrouping)
   return [amount, item.name[lang]].filter(Boolean).join(' ')
 }
 

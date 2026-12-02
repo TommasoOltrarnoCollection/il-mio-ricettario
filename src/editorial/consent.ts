@@ -43,8 +43,10 @@ if (!config || (!revoking && (!authorizationId || !/^[0-9a-f-]{36}$/i.test(autho
     try {
       const login = await client.auth.signInWithPassword(credentials)
       if (login.error || !login.data.user.email_confirmed_at) throw new Error('Accesso non riuscito. Verifica le credenziali e l’indirizzo confermato.')
-      const member = await client.rpc('editorial_consent')
-      if (member.error || !member.data) throw new Error('Questa identità non è abilitata a collegare Antonino.')
+      const member = await client.rpc(revoking ? 'editorial_revoke_client' : 'editorial_consent')
+      if (member.error || !member.data) throw new Error(revoking
+        ? 'Questa identità non ha un collegamento Antonino da revocare.'
+        : 'Questa identità non è abilitata a collegare Antonino.')
       if (revoking) {
         clientId = member.data
         form.hidden = true

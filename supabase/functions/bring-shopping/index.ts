@@ -1,15 +1,19 @@
 import { parsePublicConfig, type PublicConfig } from '../_shared/public-config.ts'
 import { serveShoppingRecipe } from './handler.ts'
 
-function publicConfig(): PublicConfig | null {
+function publicConfig(env: Pick<typeof Deno.env, 'get'>): PublicConfig | null {
   try {
-    const url = Deno.env.get('SUPABASE_URL')
-    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}')
-    return parsePublicConfig(url, keys.default || Deno.env.get('SUPABASE_ANON_KEY'))
+    const url = env.get('SUPABASE_URL')
+    const keys = JSON.parse(env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}')
+    return parsePublicConfig(url, keys.default || env.get('SUPABASE_ANON_KEY'), true)
   } catch {
     return null
   }
 }
 
-const config = publicConfig()
-Deno.serve(request => serveShoppingRecipe(request, config))
+export function createShoppingHandler(env: Pick<typeof Deno.env, 'get'> = Deno.env, upstream: typeof fetch = fetch) {
+  const config = publicConfig(env)
+  return (request: Request) => serveShoppingRecipe(request, config, upstream)
+}
+
+if (import.meta.main) Deno.serve(createShoppingHandler())

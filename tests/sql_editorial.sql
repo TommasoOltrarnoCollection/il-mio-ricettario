@@ -13,7 +13,9 @@ insert into public.recipes(slug,category,status) values ('editorial-private-seed
 set local role anon;
 do $$
 begin
-  if has_function_privilege('anon','public.editorial(text,jsonb)','execute') then raise exception 'anonymous RPC grant'; end if;
+  if has_function_privilege('anon','public.editorial(text,jsonb)','execute')
+    or has_function_privilege('anon','public.editorial_revoke_client()','execute')
+  then raise exception 'anonymous RPC grant'; end if;
 end $$;
 reset role;
 
@@ -241,11 +243,32 @@ set local role authenticated;
 do $$
 begin
   if public.photo_upload_folder() is not null then raise exception 'revoked upload remains active'; end if;
+  if public.editorial_revoke_client() is not null then raise exception 'OAuth token received a revocation ID'; end if;
   begin
     perform public.editorial('pending','{}');
     raise exception 'revoked editorial access remains active';
   exception when insufficient_privilege then null;
   end;
+end $$;
+reset role;
+
+set local request.jwt.claims='{"sub":"61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}';
+set local role authenticated;
+do $$
+begin
+  if public.editorial_consent() is not null
+    or public.editorial_revoke_client() is distinct from '61234567-bbbb-4bbb-8bbb-bbbbbbbbbbbb'::uuid
+  then raise exception 'disabled editor must be able to revoke but not consent'; end if;
+end $$;
+reset role;
+
+set local request.jwt.claim.sub='61234567-eeee-4eee-8eee-eeeeeeeeeeee';
+set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee"}';
+set local role authenticated;
+do $$
+begin
+  if public.editorial_revoke_client() is distinct from '61234567-ffff-4fff-8fff-ffffffffffff'::uuid
+  then raise exception 'editor may only look up their own grant'; end if;
 end $$;
 reset role;
 rollback;

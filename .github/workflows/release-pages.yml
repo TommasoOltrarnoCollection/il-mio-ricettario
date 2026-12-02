@@ -12,6 +12,10 @@ on:
         description: SHA-256 of sw.js in the approved Pages package
         type: string
         required: true
+      bring_import_verified:
+        description: Enable Bring! after successful import through the hosted gateway and app
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -41,6 +45,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://cmcsbartuhsbruzqccfx.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_BkJEupzqelSJQJqUgPoTzQ_2yofvpEn
+          VITE_BRING_IMPORT_VERIFIED: ${{ inputs.bring_import_verified && '1' || '0' }}
           EXPECTED: ${{ github.event_name == 'workflow_dispatch' && inputs.worker_sha256 || '95392e36dc3ce69bd719bb2808012aec1680e95eade39cb9668bbde579a2f1a4' }}
         run: |
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]

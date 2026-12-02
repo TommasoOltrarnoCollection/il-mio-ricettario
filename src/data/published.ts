@@ -116,14 +116,11 @@ function readNutrition(raw: Localized): Nutrition | null {
 export function mapPublishedRow(input: unknown): Recipe | null {
   const source = readPublishedIngredients(input)
   if (!source) return null
-  const {row, it, en, items, measures, revision, base, unit} = source
+  const {row, it, en, items, measures, revision, yieldLabels} = source
   const category = categories.find(item => item.id === row.category)
   if (!category) return null
   const italian = readSections(it, new Set(items.map(item => str(item.text_it).trim())))
   const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
-  const sourceYield = str(row.portions_raw) || [base, unit].filter(v => v !== null && v !== '').join(' ')
-  const enYield = tableValue(english.notes, /^(?:portions?|servings?|yield)$/i) ||
-    (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
   const photos = editorialPhotos(row.recipe_photos)
@@ -133,7 +130,7 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
     id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
-    description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), ...measures, yieldLabel: pair(sourceYield, enYield),
+    description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), ...measures, yieldLabel: yieldLabels,
     minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
     ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
     additionalPhotos: photos,

@@ -1,4 +1,4 @@
-import type { Language, Recipe } from '../data';
+import { yieldLabel, type Language, type Recipe } from '../data';
 import { Photo } from '../data/Photo';
 import { Icon } from './Icon';
 
@@ -25,7 +25,7 @@ export function HomePage({ recipes, lang }: { recipes: readonly Recipe[]; lang: 
           <div className="home-facts">
             <span>{feature.category[lang]}</span>
             {feature.minutes != null && <span>{feature.minutes} min</span>}
-            {feature.servings != null && <span>{feature.servings.toLocaleString(lang)} {it ? (feature.servings === 1 ? 'porzione' : 'porzioni') : (feature.servings === 1 ? 'serving' : 'servings')}</span>}
+            {feature.servings != null && <span>{yieldLabel(feature, feature.servings, lang)}</span>}
           </div>
           <p className="cover-description">{feature.description[lang]}</p>
           <div className="brace-actions">

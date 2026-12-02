@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 node tools/prepare_antonino_wasm.mjs
-npx --yes --package deno@2.9.6 deno test --no-lock --node-modules-dir=manual --allow-read --allow-env tests/antonino_edge_test.ts
+npx --yes --package deno@2.9.6 deno test --no-lock --node-modules-dir=manual --allow-read --allow-env tests/antonino_edge_test.ts tests/bring_edge_gateway_test.ts
 work=$(mktemp -d)
 project="brace-f3-$(basename "$work" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
 cleanup() {

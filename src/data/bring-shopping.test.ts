@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { bringShoppingHref, readShoppingSelection } from '../../supabase/functions/_shared/bring-shopping'
 import { ingredientLine, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
+import { parsePublicConfig } from './config'
 import { serveShoppingRecipe } from '../../supabase/functions/bring-shopping/handler'
 import { showSelectedPan } from '../cooking/panText'
 import { mapPublishedRow } from './published'
@@ -90,6 +91,19 @@ describe('Bring! shopping export', () => {
     expect(html).toContain('itemprop="recipeYield">2–3</span>')
     expect(html).toContain('350 g Farina 00')
     expect(html).toContain('Cannella – 1–2 pizzichi')
+    const en = {...fixture.recipe_texts[1], sections: [{heading: 'Information', level: 2,
+      raw: '## Information\n| Servings | About 2–3 |'}]}
+    const english = await exportRecipe({...fixture, base_yield: null, portions_raw: 'Circa 2–3',
+      recipe_texts: [fixture.recipe_texts[0], en]}, 'lang=en&revision=3')
+    expect(english.html).toContain('itemprop="recipeYield">About 2–3</span>')
+  })
+
+  it('keeps decimal precision without ambiguous thousands separators in the import', async () => {
+    const row = {...fixture, recipe_ingredients: [{...fixture.recipe_ingredients[1], quantity: 800.6}]}
+    const italian = await exportRecipe(row, 'lang=it&revision=3&servings=5')
+    const english = await exportRecipe(row, 'lang=en&revision=3&servings=5')
+    expect(italian.html).toContain('1000,75 g Farina 00')
+    expect(english.html).toContain('1000.75 g 00 flour')
   })
 
   it('rejects drafts, stale revisions, unreviewed translation, malformed selection and writes', async () => {
@@ -115,14 +129,23 @@ describe('Bring! shopping export', () => {
     const recipe = mapPublishedRow(source)!
     expect(ingredientLine(recipe.ingredients[0].items[0], recipe, 10, 'it')).toBe('1125 g Mele Golden o Renette (peso intero)')
     const later = mapPublishedRow({...source, revision: 3,
-      recipe_ingredients: [{...source.recipe_ingredients[0], quantity: 900, unit: 'g'}]})!
+      recipe_ingredients: [{...source.recipe_ingredients[0], quantity: null, scalable: false}]})!
     expect(ingredientLine(later.ingredients[0].items[0], later, 10, 'it')).toBe(source.recipe_ingredients[0].text_it)
+  })
+
+  it('accepts the local Supabase gateway only for the edge runtime and only with a public key', () => {
+    expect(() => parsePublicConfig('http://kong:8000', config.key)).toThrow()
+    expect(() => parsePublicConfig('http://kong:8000', 'sb_secret_example', true)).toThrow()
+    expect(() => parsePublicConfig('http://kong:8080', config.key, true)).toThrow()
+    expect(parsePublicConfig('http://kong:8000', config.key, true)).toEqual({url: 'http://kong:8000', key: config.key})
   })
 
   it('recovers explicit pan references without changing cooking times and independent weights', () => {
     const recipe = mapPublishedRow({...fixture, info_raw: '| Stampo | 22 cm |'})!
     expect(showSelectedPan('Stampo da 22 cm di diametro. Cuoci 50 min a 180 °C. Porziona in pezzi da 100 g.', recipe, 33, 'it'))
       .toBe('Stampo da 33 cm di diametro. Cuoci 50 min a 180 °C. Porziona in pezzi da 100 g.')
+    expect(showSelectedPan('Use a 22 cm springform pan.', recipe, 33, 'en')).toBe('Use a 33 cm springform pan.')
+    expect(showSelectedPan('| **Stampo** | 22 cm |', recipe, 33, 'it')).toBe('| **Stampo** | 33 cm |')
     expect(showSelectedPan('| Cake pan | 22 cm |\n| Cooking time | 50 min |', recipe, 33, 'en'))
       .toBe('| Cake pan | 33 cm |\n| Cooking time | 50 min |')
   })
