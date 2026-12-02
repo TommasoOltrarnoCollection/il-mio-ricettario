@@ -6,11 +6,13 @@ import { SourceText } from '../data/SourceText';
 import { Icon, RecipeCard } from '../design';
 import { cookbook, useCookbook } from './hooks';
 import { clock, ingredientKey } from './state';
+import { ShoppingActions } from './ShoppingActions';
+import { showSelectedPan } from './panText';
+import { ingredientLine, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients';
 
 export const recipeHref = (id: string) => `#recipe/${encodeURIComponent(id)}`;
 export const kitchenHref = (id: string, step: number | string) => `#kitchen/${encodeURIComponent(id)}/${step}`;
 export const tr = (lang: Language, it: string, en: string) => lang === 'it' ? it : en;
-const servingLabel = (n: number, lang: Language) => n === 1 ? tr(lang, 'porzione', 'serving') : tr(lang, 'porzioni', 'servings');
 const estimatedPeople = (n: number, lang: Language) => `${tr(lang, 'circa', 'about')} ${Math.max(1, Math.round(n))} ${tr(lang, Math.round(n) === 1 ? 'persona' : 'persone', Math.round(n) === 1 ? 'person' : 'people')}`;
 const moldLabel = (diameter: number, servings: number, lang: Language) => `${diameter} cm (${estimatedPeople(servings, lang)})`;
 
@@ -18,25 +20,26 @@ export function BackLink({ href, label }: {href: string; label: string}) {
   return <a className="back-link" href={href}><Icon name="back"/><span>{label}</span></a>;
 }
 
-export function Ingredients({recipe, lang}: {recipe: Recipe; lang: Language}) {
+export function Ingredients({recipe, lang, bringAvailable}: {recipe: Recipe; lang: Language; bringAvailable?: boolean}) {
   const { portions, molds, checked } = useCookbook();
   const diameter = recipe.moldDiameterCm ? molds.get(recipe.id) ?? recipe.moldDiameterCm : null;
   const selected = diameter === null ? recipe.servings === null ? null : portions.get(recipe.id) ?? recipe.servings : scaledMoldServings(recipe, diameter);
+  const portionLabel = recipe.batchUnit?.plural[lang] ?? tr(lang, 'Porzioni', 'Servings');
   return <section className="ingredients-panel">
     <h2 className="section-title">{tr(lang, 'Ingredienti', 'Ingredients')}</h2>
     {diameter !== null && selected !== null && <div className="portion-control"><span>{tr(lang, 'Diametro stampo', 'Pan diameter')}</span>
       <div className="stepper">
         <button className="icon-button" disabled={diameter <= 10} aria-label={tr(lang, 'Riduci diametro', 'Decrease diameter')} onClick={() => cookbook.setMoldDiameter(recipe.id, diameter - 1)}><Icon name="minus"/></button>
-        <output aria-live="polite" aria-label={tr(lang, 'Diametro stampo e persone', 'Pan diameter and people')}>{moldLabel(diameter, selected, lang)}</output>
+        <output aria-live="polite" aria-label={tr(lang, 'Diametro stampo e persone', 'Pan diameter and people')}>{recipe.servings === null ? diameter + ' cm' : moldLabel(diameter, selected, lang)}</output>
         <button className="icon-button" disabled={diameter >= 50} aria-label={tr(lang, 'Aumenta diametro', 'Increase diameter')} onClick={() => cookbook.setMoldDiameter(recipe.id, diameter + 1)}><Icon name="plus"/></button>
       </div></div>}
     {diameter !== null && diameter !== recipe.moldDiameterCm && <button className="text-link original-portions" onClick={() => cookbook.setMoldDiameter(recipe.id, null)}>{tr(lang, 'Ripristina stampo originale', 'Restore original pan')}</button>}
-    {diameter !== null && <p className="muted">{tr(lang, 'Dosi proporzionali alla superficie, a parità di altezza. Persone e tempi di cottura indicativi.', 'Amounts scale with pan area at the same depth. People and baking times are estimates.')}</p>}
-    {diameter === null && selected !== null && <div className="portion-control"><span>{tr(lang, 'Porzioni', 'Servings')}</span>
+    {diameter !== null && <p className="muted">{recipe.servings === null ? tr(lang, 'Dosi proporzionali alla superficie, a parità di altezza.', 'Amounts scale with pan area at the same depth.') : tr(lang, 'Dosi proporzionali alla superficie, a parità di altezza. Persone e tempi di cottura indicativi.', 'Amounts scale with pan area at the same depth. People and baking times are estimates.')}</p>}
+    {diameter === null && selected !== null && <div className="portion-control"><span>{portionLabel}</span>
       <div className="stepper">
-        <button className="icon-button" disabled={selected <= 1} aria-label={tr(lang, 'Riduci porzioni', 'Decrease servings')} onClick={() => cookbook.setPortions(recipe.id, Math.ceil(selected) - 1)}><Icon name="minus"/></button>
-        <output aria-live="polite" aria-label={tr(lang, 'Porzioni', 'Servings')}>{selected.toLocaleString(lang)}</output>
-        <button className="icon-button" disabled={!Number.isSafeInteger(Math.floor(selected) + 1)} aria-label={tr(lang, 'Aumenta porzioni', 'Increase servings')} onClick={() => cookbook.setPortions(recipe.id, Math.floor(selected) + 1)}><Icon name="plus"/></button>
+        <button className="icon-button" disabled={selected <= 1} aria-label={recipe.batchUnit ? tr(lang, 'Riduci quantità', 'Decrease quantity') : tr(lang, 'Riduci porzioni', 'Decrease servings')} onClick={() => cookbook.setPortions(recipe.id, Math.ceil(selected) - 1)}><Icon name="minus"/></button>
+        <output aria-live="polite" aria-label={portionLabel}>{selected.toLocaleString(lang)}</output>
+        <button className="icon-button" disabled={!Number.isSafeInteger(Math.floor(selected) + 1)} aria-label={recipe.batchUnit ? tr(lang, 'Aumenta quantità', 'Increase quantity') : tr(lang, 'Aumenta porzioni', 'Increase servings')} onClick={() => cookbook.setPortions(recipe.id, Math.floor(selected) + 1)}><Icon name="plus"/></button>
       </div></div>}
     {diameter === null && selected !== recipe.servings && <button className="text-link original-portions" onClick={() => cookbook.setPortions(recipe.id, null)}>{tr(lang, 'Ripristina dosi originali', 'Restore original servings')}</button>}
     {selected === null && recipe.yieldLabel[lang] && <p>{recipe.yieldLabel[lang]}</p>}
@@ -45,11 +48,12 @@ export function Ingredients({recipe, lang}: {recipe: Recipe; lang: Language}) {
       <ul className="ingredient-list">{group.items.map(item => <li key={item.id}><label className="ingredient-row">
         <input type="checkbox" checked={checked.has(ingredientKey(recipe.id, item.id))} onChange={event => cookbook.setChecked(recipe.id, item.id, event.currentTarget.checked)}/>
         <span className="ingredient-name">{item.name[lang]}</span>
-        <span className="ingredient-amount">{formatIngredientQuantity(item, recipe.servings, selected, lang)}</span>
+        <span className="ingredient-amount">{formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings, selected, lang)}</span>
       </label></li>)}</ul>
     </div>)}
     {recipe.ingredients.some(group => group.items.some(item => item.eggCount !== undefined)) && <p className="muted">{tr(lang, 'Peso indicativo senza guscio: 1 uovo = 50 g; 1 tuorlo = 17 g. Pesa le uova per precisione.', 'Approximate edible weight: 1 egg = 50 g; 1 yolk = 17 g. Weigh eggs for accuracy.')}</p>}
     {recipe.ingredientNotes?.[lang] && <SourceText text={recipe.ingredientNotes[lang]}/>}
+    {bringAvailable !== undefined && recipe.ingredients.length > 0 && <ShoppingActions recipe={recipe} lang={lang} target={selected} diameter={diameter} bringAvailable={bringAvailable}/>}
   </section>;
 }
 
@@ -70,11 +74,11 @@ function Nutrition({ recipe, lang }: {recipe: Recipe; lang: Language}) {
 }
 
 export function recipeText(recipe: Recipe, lang: Language, servings: number | null, diameter?: number) {
-  const amount = diameter !== undefined && servings !== null ? moldLabel(diameter, servings, lang) : servings !== null ? `${servings.toLocaleString(lang)} ${servingLabel(servings, lang)}` : recipe.yieldLabel[lang];
+  const amount = diameter !== undefined && servings !== null ? recipe.servings === null ? diameter + ' cm' : moldLabel(diameter, servings, lang) : servings !== null ? yieldLabel(recipe, servings, lang) : recipe.yieldLabel[lang];
   const facts = [recipe.minutes !== null ? `${recipe.minutes} min` : '', amount].filter(Boolean).join(' · ');
-  const ingredients = recipe.ingredients.flatMap(group => [group.title[lang], ...group.items.map(item => [formatIngredientQuantity(item, recipe.servings, servings, lang), item.name[lang]].filter(Boolean).join(' '))]);
-  const method = recipe.steps.filter(step => step.text[lang].trim()).map((step, i) => `${i + 1}. ${[step.title[lang], step.text[lang]].filter(Boolean).join(' — ')}`);
-  return [recipe.title[lang], recipe.description[lang], facts, '', ...ingredients, recipe.ingredientNotes?.[lang] || '', '', ...method, recipe.notes[lang]].join('\n').trim();
+  const ingredients = recipe.ingredients.flatMap(group => [group.title[lang], ...group.items.map(item => ingredientLine(item, recipe, servings, lang))]);
+  const method = recipe.steps.filter(step => step.text[lang].trim()).map((step, i) => `${i + 1}. ${[step.title[lang], showSelectedPan(step.text[lang], recipe, diameter, lang)].filter(Boolean).join(' — ')}`);
+  return [recipe.title[lang], recipe.description[lang], facts, '', ...ingredients, recipe.ingredientNotes?.[lang] || '', '', ...method, showSelectedPan(recipe.notes[lang], recipe, diameter, lang)].join('\n').trim();
 }
 
 function Share({ recipe, lang, servings, diameter }: { recipe: Recipe; lang: Language; servings: number | null; diameter?: number }) {
@@ -119,7 +123,7 @@ function Share({ recipe, lang, servings, diameter }: { recipe: Recipe; lang: Lan
     </dialog></>;
 }
 
-export function RecipeDetail({recipe, recipes, lang, backHref}: {recipe: Recipe; recipes: readonly Recipe[]; lang: Language; backHref?: string | undefined}) {
+export function RecipeDetail({recipe, recipes, lang, backHref, bringAvailable}: {recipe: Recipe; recipes: readonly Recipe[]; lang: Language; backHref?: string | undefined; bringAvailable: boolean}) {
   const { portions, molds, favorites, toggleFavorite, steps } = useCookbook();
   const saved = favorites.includes(recipe.id);
   const method = recipe.steps.filter(step => step.text[lang].trim());
@@ -133,15 +137,15 @@ export function RecipeDetail({recipe, recipes, lang, backHref}: {recipe: Recipe;
       <div className="recipe-intro"><a className="eyebrow" href={`#archive/${encodeURIComponent(recipe.category.id)}`}>{recipe.category[lang]}</a>
         <h1>{recipe.title[lang]}</h1><p className="recipe-deck">{recipe.description[lang]}</p>
         <div className="recipe-facts">{recipe.level[lang] && <span>{recipe.level[lang]}</span>}{recipe.minutes !== null && <span><Icon name="timer"/> {recipe.minutes} min</span>}
-          {servings !== null ? <span><Icon name="portions"/> {diameter === undefined ? `${servings.toLocaleString(lang)} ${servingLabel(servings, lang)}` : moldLabel(diameter, servings, lang)}</span> : recipe.yieldLabel[lang] && <span>{recipe.yieldLabel[lang]}</span>}</div>
+          {servings !== null ? <span><Icon name="portions"/> {diameter === undefined ? yieldLabel(recipe, servings, lang) : recipe.servings === null ? diameter + ' cm' : moldLabel(diameter, servings, lang)}</span> : recipe.yieldLabel[lang] && <span>{recipe.yieldLabel[lang]}</span>}</div>
         <div className="recipe-actions">{method.length > 0 && <a className="action primary" href={kitchenHref(recipe.id, Math.min(steps.get(recipe.id) ?? 1, method.length))}><Icon name="chef"/>{tr(lang, 'Modalità cucina', 'Kitchen mode')}</a>}
           <button className="action secondary save-action" aria-pressed={saved} aria-label={saved ? tr(lang, 'Salvata · Rimuovi dai preferiti', 'Saved · Remove from favorites') : tr(lang, 'Salva nei preferiti', 'Save to favorites')} onClick={() => toggleFavorite(recipe.id)}><Icon name="heart"/>{saved ? tr(lang, 'Salvata', 'Saved') : tr(lang, 'Salva', 'Save')}</button>
           <Share recipe={recipe} lang={lang} servings={servings} diameter={diameter}/></div>
       </div></div>
-    <div className="recipe-layout"><Ingredients recipe={recipe} lang={lang}/><section className="method-panel"><h2 className="section-title">{tr(lang, 'Preparazione', 'Method')}</h2>
+    <div className="recipe-layout"><Ingredients recipe={recipe} lang={lang} bringAvailable={bringAvailable}/><section className="method-panel"><h2 className="section-title">{tr(lang, 'Preparazione', 'Method')}</h2>
       {method.length === 0 && <p>{tr(lang, 'Il procedimento non è disponibile in italiano.', 'The method is unavailable in English.')}</p>}
-      <ol className="step-list">{method.map((step, i) => <li key={i}>{step.title[lang] && <h3>{step.title[lang]}</h3>}<p className="source-notes">{step.text[lang]}</p>{step.timer > 0 && <span className="step-duration"><Icon name="timer"/> {clock(step.timer)}</span>}</li>)}</ol>
-      {recipe.notes[lang] && <div className="recipe-notes"><h3>{tr(lang, 'Note', 'Notes')}</h3><SourceText text={recipe.notes[lang]}/></div>}
+      <ol className="step-list">{method.map((step, i) => <li key={i}>{step.title[lang] && <h3>{step.title[lang]}</h3>}<p className="source-notes">{showSelectedPan(step.text[lang], recipe, diameter, lang)}</p>{step.timer > 0 && <span className="step-duration"><Icon name="timer"/> {clock(step.timer)}</span>}</li>)}</ol>
+      {recipe.notes[lang] && <div className="recipe-notes"><h3>{tr(lang, 'Note', 'Notes')}</h3><SourceText text={showSelectedPan(recipe.notes[lang], recipe, diameter, lang)}/></div>}
     </section></div><Nutrition recipe={recipe} lang={lang}/>
     {!!recipe.additionalPhotos?.length && <section className="related-section"><h2 className="section-title">{tr(lang, 'Foto della ricetta', 'Recipe photos')}</h2>
       <div className="recipe-grid">{recipe.additionalPhotos.map(photo => <figure key={photo.image} className="recipe-photo">

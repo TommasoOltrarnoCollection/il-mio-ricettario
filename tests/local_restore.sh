@@ -14,19 +14,19 @@ policy_fingerprint() {
   psql -X -A -t -v ON_ERROR_STOP=1 "$DB_URL" -c \
     "select md5(string_agg(item, E'\\n' order by item)) from (
        select 'policy:'||schemaname||'.'||tablename||':'||policyname||':'||roles::text||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,'') as item
-         from pg_policies where (schemaname='public' and tablename like 'recipe%') or (schemaname='storage' and policyname like 'recipe_photo_storage_%')
+         from pg_policies where (schemaname='public' and (tablename like 'recipe%' or tablename like 'editorial%')) or (schemaname='storage' and policyname like 'recipe_photo_storage_%')
        union all
        select 'rls:'||n.nspname||'.'||c.relname||':'||c.relrowsecurity::text
          from pg_class c join pg_namespace n on n.oid=c.relnamespace
-         where n.nspname in ('public','private') and c.relkind='r' and c.relname like 'recipe%'
+         where n.nspname in ('public','private') and c.relkind='r' and (c.relname like 'recipe%' or c.relname like 'editorial%')
        union all
        select 'grant:'||table_schema||'.'||table_name||':'||grantee||':'||privilege_type
          from information_schema.table_privileges
-         where table_schema in ('public','private') and table_name like 'recipe%' and grantee in ('anon','authenticated','PUBLIC')
+         where table_schema in ('public','private') and (table_name like 'recipe%' or table_name like 'editorial%') and grantee in ('anon','authenticated','PUBLIC')
        union all
        select 'column:'||table_schema||'.'||table_name||'.'||column_name||':'||grantee||':'||privilege_type
          from information_schema.column_privileges
-         where table_schema in ('public','private') and table_name like 'recipe%' and grantee in ('anon','authenticated','PUBLIC')
+         where table_schema in ('public','private') and (table_name like 'recipe%' or table_name like 'editorial%') and grantee in ('anon','authenticated','PUBLIC')
        union all
        select 'schema:private:'||rolname||':'||has_schema_privilege(oid,'private','usage')||':'||has_schema_privilege(oid,'private','create')
          from pg_roles where rolname in ('anon','authenticated')
@@ -45,7 +45,7 @@ data_fingerprint() {
   psql -X -A -t -v ON_ERROR_STOP=1 "$DB_URL" <<'SQL' | shasum -a 256
 select format('select %L, count(*), coalesce(md5(string_agg(to_jsonb(t)::text, chr(10) order by to_jsonb(t)::text)), %L) from %I.%I t',
               schemaname || '.' || tablename, '', schemaname, tablename)
-  from pg_tables where schemaname in ('public','private') and tablename like 'recipe%'
+  from pg_tables where schemaname in ('public','private') and (tablename like 'recipe%' or tablename like 'editorial%')
   order by schemaname, tablename
 \gexec
 select id from auth.users order by id;

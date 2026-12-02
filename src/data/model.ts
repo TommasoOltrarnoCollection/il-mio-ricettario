@@ -1,6 +1,8 @@
-export type Language = 'it' | 'en'
-export interface Localized { it: string; en: string }
-export const pair = (it: string, en: string): Localized => ({ it, en })
+import { pair, type IngredientGroup, type Localized, type RecipeMeasures } from '../../supabase/functions/_shared/recipe-ingredients'
+
+export { pair, formatIngredientQuantity, scaledMoldServings, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
+export type { Language, Localized, Ingredient, IngredientGroup } from '../../supabase/functions/_shared/recipe-ingredients'
+
 export interface Category extends Localized { id: string }
 
 export const categories: Category[] = [
@@ -14,16 +16,6 @@ export const categories: Category[] = [
   { id: 'dessert', ...pair('Dessert', 'Desserts') },
 ]
 
-export interface Ingredient {
-  id: string
-  name: Localized
-  amount: number | null
-  unit: Localized
-  scalable: boolean
-  eggCount?: number
-  eggKind?: 'whole' | 'yolk'
-}
-export interface IngredientGroup { title: Localized; items: Ingredient[] }
 export interface Step { title: Localized; text: Localized; timer: number }
 export interface Nutrients { kcal?: number; carbs?: number; protein?: number; fat?: number }
 export interface Nutrition { per100g?: Nutrients; perServing?: Nutrients; raw?: Localized }
@@ -34,7 +26,7 @@ export interface RecipePhoto {
   imageAlt: Localized
   imageCredit: Localized
 }
-export interface Recipe extends RecipePhoto {
+export interface Recipe extends RecipePhoto, RecipeMeasures {
   id: string
   slug: string
   title: Localized
@@ -42,8 +34,6 @@ export interface Recipe extends RecipePhoto {
   category: Category
   additionalPhotos?: RecipePhoto[]
   minutes: number | null
-  servings: number | null
-  moldDiameterCm?: number
   yieldLabel: Localized
   level: Localized
   nutrition: Nutrition | null
@@ -68,26 +58,4 @@ export function searchRecipes(recipes: Recipe[], query: string): Recipe[] {
     const index = normalized(fields.map(field => field.it + ' ' + field.en).join(' '))
     return terms.every(term => index.includes(term))
   })
-}
-
-export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language): string {
-  if (item.amount === null) return ''
-  const quantity = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.amount * target / base : item.amount
-  const precision = quantity > 0 && quantity < 0.0001
-    ? {maximumSignificantDigits: 3}
-    : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
-  const number = new Intl.NumberFormat(lang, precision).format(quantity)
-  const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
-  if (item.eggCount === undefined || base === null || target === null) return measured
-  const count = item.scalable ? item.eggCount * target / base : item.eggCount
-  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return measured
-  const whole = item.eggKind === 'whole'
-  const label = lang === 'it' ? (whole ? (count === 1 ? 'uovo' : 'uova') : (count === 1 ? 'tuorlo' : 'tuorli'))
-    : (whole ? (count === 1 ? 'egg' : 'eggs') : (count === 1 ? 'egg yolk' : 'egg yolks'))
-  return `${measured} (${count} ${label})`
-}
-
-export function scaledMoldServings(recipe: Recipe, diameter: number): number | null {
-  return recipe.moldDiameterCm && recipe.servings !== null
-    ? recipe.servings * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
 }

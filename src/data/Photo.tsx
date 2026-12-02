@@ -10,7 +10,8 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, lang, on
   const [unavailable, setUnavailable] = useState('')
   const [connection, setConnection] = useState(0)
   const remote = recipe.image !== '' && !recipe.image.startsWith(import.meta.env.BASE_URL + 'assets/')
-  const key = recipe.id + '/' + recipe.revision + '/' + recipe.image
+  const path = thumbnail && recipe.thumbnail ? recipe.thumbnail : recipe.image
+  const key = recipe.id + '/' + recipe.revision + '/' + path
   useEffect(() => {
     if (!remote) return
     const controller = new AbortController()
@@ -21,7 +22,7 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, lang, on
     const config = publicConfig()
     function requestImage() {
       if (!config) return
-      void readPhoto(config, recipe.image, recipe.revision, controller.signal).then(blob => {
+      void readPhoto(config, path, recipe.revision, controller.signal).then(blob => {
         if (controller.signal.aborted) return
         objectUrl = URL.createObjectURL(blob)
         setUnavailable('')
@@ -45,7 +46,7 @@ export function Photo({recipe, thumbnail, alt = '', className, loading, lang, on
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [loading, remote, key, recipe.image, recipe.revision, connection])
+  }, [loading, remote, key, path, recipe.revision, connection])
   const source = remote ? (resolved?.key === key ? resolved.url : '') : (thumbnail && recipe.thumbnail ? recipe.thumbnail : recipe.image)
   const responsive = !remote && recipe.thumbnail && recipe.image.endsWith('.webp')
   if (source && unavailable !== key) return <img {...props} alt={alt} lang={lang} className={className} src={source} loading={loading}

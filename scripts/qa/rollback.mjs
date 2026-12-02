@@ -21,8 +21,11 @@ const server = createServer(async (req, res) => {
   } else if (['/', scope, scope + 'index.html'].includes(path)) {
     res.setHeader('Content-Type', 'text/html');
     res.end('<title>' + release + '</title>');
-  } else if (path.startsWith(scope + 'assets/') || path === scope + 'manifest.webmanifest') {
-    try { res.end(await readFile('dist/' + path.slice(scope.length))); }
+  } else if (path.startsWith(scope)) {
+    try {
+      if (path.endsWith('.html')) res.setHeader('Content-Type', 'text/html');
+      res.end(await readFile('dist/' + path.slice(scope.length)));
+    }
     catch { res.writeHead(404).end(); }
   } else res.writeHead(404).end();
 });
