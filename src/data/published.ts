@@ -1,52 +1,7 @@
 import { categories, pair, type Recipe, type Step, type Nutrition, type Nutrients, type Localized, type RecipePhoto } from './model'
 import { approvedPhoto } from './approvedPhotos'
 
-import { readPublishedIngredients, numberValue, sections, sorted, str, tableValue, type Row } from '../../supabase/functions/_shared/recipe-ingredients'
-
-const method = /^(?:preparazion[ei]|procediment[oi]|metodo|passaggi|istruzioni|preparation|method|directions|instructions|steps)\b/i
-const nutrition = /nutri(?:zion|tion)/i
-const ingredients = /^(?:ingredienti|ingredients)\b/i
-
-function readSections(text: Row, ingredientLines: Set<string>) {
-  const parts = sections(text)
-  const steps: {title: string; text: string}[] = []
-  const notes: string[] = []
-  const values: string[] = []
-  const ingredientNotes: string[] = []
-  let area: 'method' | 'nutrition' | 'ingredients' | 'other' = 'other'
-  let depth = 0
-  for (const part of parts) {
-    const heading = part.heading.replace(/[*_]/g, '').trim()
-    const body = part.raw.replace(/^#{1,6}[^\n]*(?:\n|$)/, '').trim()
-    const kind = method.test(heading) ? 'method' : nutrition.test(heading) ? 'nutrition' : ingredients.test(heading) ? 'ingredients' : 'other'
-    const newArea = depth === 0 || part.level <= depth || (area === 'other' && kind !== 'other')
-    if (newArea) {
-      depth = part.level
-      area = kind
-    }
-    if (area === 'method') {
-      const stepHeading = heading.replace(/^\d+[.):\s-]+/, '')
-      if (!body) {
-        if (!newArea) steps.push({title:'', text:stepHeading})
-      } else if (newArea && /^\d+[.)]\s/m.test(body)) {
-        for (const paragraph of body.split(/^(?=\d+[.)]\s)/m).filter(line => line.trim())) {
-          steps.push({title: '', text: paragraph.trim().replace(/^\d+[.)]\s*/, '')})
-        }
-      } else steps.push({title: newArea ? '' : stepHeading, text: body})
-    } else if (area === 'nutrition') values.push(part.raw.trim())
-    else if (area === 'other') notes.push(part.raw.trim())
-    else {
-      // The importer keeps substitutions and ingredient tables in the source sections.
-      // Suppress only lines already represented by the interactive ingredient checklist.
-      const extra = body.split(/\r?\n/).filter(line =>
-        !ingredientLines.has(line.trim().replace(/^[-*]\s+/, '').trim())).join('\n').trim()
-      if (extra && !/^[-*\s]+$/.test(extra)) {
-        ingredientNotes.push(ingredients.test(heading) ? extra : '### ' + heading + '\n' + extra)
-      }
-    }
-  }
-  return {steps, notes: notes.join('\n\n'), nutrition: values.join('\n\n'), ingredientNotes: ingredientNotes.join('\n\n')}
-}
+import { readPublishedIngredients, numberValue, readSections, sorted, str, tableValue, type Row } from '../../supabase/functions/_shared/recipe-ingredients'
 
 function localizedSteps(it: ReturnType<typeof readSections>['steps'], en: ReturnType<typeof readSections>['steps']): Step[] {
   return Array.from({length: Math.max(it.length, en.length)}, (_, index) => ({
@@ -116,11 +71,10 @@ function readNutrition(raw: Localized): Nutrition | null {
 export function mapPublishedRow(input: unknown): Recipe | null {
   const source = readPublishedIngredients(input)
   if (!source) return null
-  const {row, it, en, items, measures, revision, yieldLabels} = source
+  const {row, it, en, items, measures, revision, yieldLabels, english} = source
   const category = categories.find(item => item.id === row.category)
   if (!category) return null
   const italian = readSections(it, new Set(items.map(item => str(item.text_it).trim())))
-  const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
   const photos = editorialPhotos(row.recipe_photos)

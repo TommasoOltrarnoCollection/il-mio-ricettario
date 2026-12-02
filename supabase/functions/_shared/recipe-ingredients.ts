@@ -44,9 +44,9 @@ export function scaledMoldServings(recipe: RecipeMeasures, diameter: number): nu
 }
 
 export type Row = Record<string, unknown>
-export const object = (value: unknown): Row =>
+const object = (value: unknown): Row =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Row : {}
-export const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object) : []
+const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object) : []
 export const str = (value: unknown): string => typeof value === 'string' ? value : ''
 export function numberValue(value: unknown): number | null {
   if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null
@@ -56,12 +56,57 @@ export function numberValue(value: unknown): number | null {
 export const sorted = (value: unknown) => rows(value).sort((a, b) => Number(a.ordinal) - Number(b.ordinal))
 
 interface Section { heading: string; level: number; raw: string }
-export function sections(text: Row): Section[] {
+function sections(text: Row): Section[] {
   const structured = rows(text.sections).map(s => ({heading: str(s.heading), level: Number(s.level), raw: str(s.raw)}))
   if (structured.length) return structured
   const markdown = str(text.translated_markdown)
   return Array.from(markdown.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*\r?\n([\s\S]*?)(?=^#{1,6}[ \t]+|(?![\s\S]))/gm),
     match => ({level: match[1].length, heading: match[2], raw: match[0]}))
+}
+
+const method = /^(?:preparazion[ei]|procediment[oi]|metodo|passaggi|istruzioni|preparation|method|directions|instructions|steps)\b/i
+const nutrition = /nutri(?:zion|tion)/i
+const ingredients = /^(?:ingredienti|ingredients)\b/i
+
+export function readSections(text: Row, ingredientLines: Set<string>) {
+  const parts = sections(text)
+  const steps: {title: string; text: string}[] = []
+  const notes: string[] = []
+  const values: string[] = []
+  const ingredientNotes: string[] = []
+  let area: 'method' | 'nutrition' | 'ingredients' | 'other' = 'other'
+  let depth = 0
+  for (const part of parts) {
+    const heading = part.heading.replace(/[*_]/g, '').trim()
+    const body = part.raw.replace(/^#{1,6}[^\n]*(?:\n|$)/, '').trim()
+    const kind = method.test(heading) ? 'method' : nutrition.test(heading) ? 'nutrition' : ingredients.test(heading) ? 'ingredients' : 'other'
+    const newArea = depth === 0 || part.level <= depth || (area === 'other' && kind !== 'other')
+    if (newArea) {
+      depth = part.level
+      area = kind
+    }
+    if (area === 'method') {
+      const stepHeading = heading.replace(/^\d+[.):\s-]+/, '')
+      if (!body) {
+        if (!newArea) steps.push({title:'', text:stepHeading})
+      } else if (newArea && /^\d+[.)]\s/m.test(body)) {
+        for (const paragraph of body.split(/^(?=\d+[.)]\s)/m).filter(line => line.trim())) {
+          steps.push({title: '', text: paragraph.trim().replace(/^\d+[.)]\s*/, '')})
+        }
+      } else steps.push({title: newArea ? '' : stepHeading, text: body})
+    } else if (area === 'nutrition') values.push(part.raw.trim())
+    else if (area === 'other') notes.push(part.raw.trim())
+    else {
+      // The importer keeps substitutions and ingredient tables in the source sections.
+      // Suppress only lines already represented by the interactive ingredient checklist.
+      const extra = body.split(/\r?\n/).filter(line =>
+        !ingredientLines.has(line.trim().replace(/^[-*]\s+/, '').trim())).join('\n').trim()
+      if (extra && !/^[-*\s]+$/.test(extra)) {
+        ingredientNotes.push(ingredients.test(heading) ? extra : '### ' + heading + '\n' + extra)
+      }
+    }
+  }
+  return {steps, notes: notes.join('\n\n'), nutrition: values.join('\n\n'), ingredientNotes: ingredientNotes.join('\n\n')}
 }
 
 export function tableValue(markdown: string, label: RegExp): string {
@@ -169,9 +214,10 @@ export function readPublishedIngredients(input: unknown) {
     ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
   }
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
-  const englishYield = tableValue(sections(en).map(section => section.raw).join('\n'), /^(?:portions?|servings?|yield)$/i) ||
+  const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
+  const englishYield = tableValue(english.notes, /^(?:portions?|servings?|yield)$/i) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
-  return {row, it, en, items, revision, measures, yieldLabels: pair(sourceYield, englishYield),
+  return {row, it, en, items, revision, measures, english, yieldLabels: pair(sourceYield, englishYield),
     ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}
 }
 
