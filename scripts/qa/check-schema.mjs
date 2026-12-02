@@ -21,7 +21,7 @@ const columns = {
     unit:'string | null', scalable:'boolean',
   },
   recipe_links: {ordinal:'number', target_recipe_id:'string | null', target_title_it:'string'},
-  recipe_photos: {ordinal:'number', object_path:'string', provenance:'string', alt_it:'string', alt_en:'string'},
+  recipe_photos: {ordinal:'number', object_path:'string', alt_it:'string', alt_en:'string'},
 };
 
 // Capture the real adapter's SELECT with an injected empty response, without network I/O.
