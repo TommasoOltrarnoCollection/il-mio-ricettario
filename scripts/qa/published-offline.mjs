@@ -106,6 +106,7 @@ try {
     await image.evaluate(element => element.decode());
     assert.ok(await image.evaluate(element => element.naturalWidth > 0));
     await brace(image).toHaveAttribute('srcset', /carbonara-.*-thumb\.webp 480w/);
+    await brace(page.locator('.recipe-hero figcaption')).toHaveCount(0);
   }
   async function checkUnapprovedPhoto() {
     // Both fixture recipes contain uploaded Storage rows. The release manifest does not approve them.

@@ -14,6 +14,7 @@ const photos = new Map();
 for (const [slug, value] of Object.entries(approved)) {
   assert.match(slug, /^[a-z0-9-]+$/);
   assert.match(value.sourceSha256, /^[a-f0-9]{64}$/);
+  assert.equal(value.provenance, 'generated');
   const prefix = `assets/approved/${slug}-${value.sourceSha256.slice(0,8)}`;
   photos.set(`${prefix}.webp`, value.fullSha256);
   photos.set(`${prefix}-thumb.webp`, value.thumbSha256);
