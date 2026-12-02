@@ -234,6 +234,9 @@ try {
     await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
     await page.goto(appURL + '/#archive/primi');
     await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
+    await page.goto(appURL + '/#search');
+    await page.getByRole('searchbox').fill('gnocchi');
+    await brace(page.locator('.card-title')).toHaveText('Dynamic gnocchi');
     await page.goto(appURL + '/#recipe/' + editorial.slug);
     await brace(heading).toHaveText('Dynamic gnocchi');
     const editorialImage = page.locator('.recipe-hero img').and(page.getByRole('img',{name:'Plated gnocchi'}));
