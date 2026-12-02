@@ -16,7 +16,7 @@
 </head>
 <body>
   <main>
-    <h1>Collega Antonino</h1>
+    <h1 id="heading">Collega Antonino</h1>
     <p>Accedi con l’identità editoriale del Ricettario che ti è stata assegnata.</p>
     <form id="login" method="post">
       <label>Email <input id="email" type="email" autocomplete="username" required></label>
@@ -27,6 +27,10 @@
       <p>Antonino potrà leggere le ricette, preparare bozze e gestire le foto. La pubblicazione richiede la tua approvazione della singola bozza.</p>
       <button id="approve" type="button">Collega Antonino</button>
       <button id="deny" type="button">Annulla</button>
+    </section>
+    <section id="revoke" hidden>
+      <p>Revoca il collegamento di Antonino per questa identità. Per ricollegarlo dovrai autorizzarlo di nuovo da ChatGPT.</p>
+      <button id="revoke-grant" type="button">Revoca collegamento</button>
     </section>
     <p id="status" role="status"></p>
   </main>

@@ -13,3 +13,5 @@
 .recipe-layout, .kitchen-layout, .nutrition-panel, .timers-page { overflow-wrap: anywhere; }
 .recipe-page .ingredient-amount, .kitchen-page .ingredient-amount { white-space: normal; }
 .portion-control, .kitchen-page .kitchen-controls { flex-wrap: wrap; }
+
+.shopping-actions { margin-top: 1.25rem; }

@@ -4,12 +4,20 @@ import { parsePublicConfig } from '../data/config'
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const form = document.querySelector<HTMLFormElement>('#login')!
 const consent = document.querySelector<HTMLElement>('#consent')!
+const revokePanel = document.querySelector<HTMLElement>('#revoke')!
+const revokeGrant = document.querySelector<HTMLButtonElement>('#revoke-grant')!
 const submit = document.querySelector<HTMLButtonElement>('#submit')!
 const approve = document.querySelector<HTMLButtonElement>('#approve')!
 const deny = document.querySelector<HTMLButtonElement>('#deny')!
 const email = document.querySelector<HTMLInputElement>('#email')!
 const password = document.querySelector<HTMLInputElement>('#password')!
-const authorizationId = new URLSearchParams(location.search).get('authorization_id')
+const params = new URLSearchParams(location.search)
+const authorizationId = params.get('authorization_id')
+const revoking = params.get('revoke') === '1' && !params.has('authorization_id')
+if (revoking) {
+  document.querySelector('#heading')!.textContent = 'Scollega Antonino'
+  document.title = 'Scollega Antonino · Il mio ricettario'
+}
 const config = parsePublicConfig(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 
 function returnToChat(raw: string) {
@@ -18,12 +26,13 @@ function returnToChat(raw: string) {
   location.replace(url.href)
 }
 
-if (!config || !authorizationId || !/^[0-9a-f-]{36}$/i.test(authorizationId)) {
+if (!config || (!revoking && (!authorizationId || !/^[0-9a-f-]{36}$/i.test(authorizationId)))) {
   status.textContent = 'Richiesta mancante o scaduta. Riapri il collegamento da ChatGPT.'
 } else {
   const client = createClient(config.url,config.key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
   })
+  let clientId: string | undefined
   submit.disabled = false
   form.addEventListener('submit',async event => {
     event.preventDefault()
@@ -36,7 +45,15 @@ if (!config || !authorizationId || !/^[0-9a-f-]{36}$/i.test(authorizationId)) {
       if (login.error || !login.data.user.email_confirmed_at) throw new Error('Accesso non riuscito. Verifica le credenziali e l’indirizzo confermato.')
       const member = await client.rpc('editorial_consent')
       if (member.error || !member.data) throw new Error('Questa identità non è abilitata a collegare Antonino.')
-      const {data,error} = await client.auth.oauth.getAuthorizationDetails(authorizationId)
+      if (revoking) {
+        clientId = member.data
+        form.hidden = true
+        revokePanel.hidden = false
+        status.textContent = ''
+        revokeGrant.focus()
+        return
+      }
+      const {data,error} = await client.auth.oauth.getAuthorizationDetails(authorizationId!)
       if (error || !data) throw new Error('Richiesta scaduta. Riapri il collegamento da ChatGPT.')
       if (!('authorization_id' in data)) {
         returnToChat(data.redirect_url)
@@ -66,6 +83,21 @@ if (!config || !authorizationId || !/^[0-9a-f-]{36}$/i.test(authorizationId)) {
       approve.disabled = deny.disabled = false
     }
   }
+  revokeGrant.addEventListener('click', async () => {
+    if (!clientId) return
+    revokeGrant.disabled = true
+    try {
+      const {error} = await client.auth.oauth.revokeGrant({clientId})
+      if (error) throw error
+      await client.auth.signOut({scope:'local'}).catch(() => undefined)
+      clientId = undefined
+      revokePanel.hidden = true
+      status.textContent = 'Collegamento revocato. Puoi chiudere questa pagina.'
+    } catch {
+      revokeGrant.disabled = false
+      status.textContent = 'Revoca non riuscita. Riprova o chiudi la pagina.'
+    }
+  })
   approve.addEventListener('click',() => void complete(true))
   deny.addEventListener('click',() => void complete(false))
 }

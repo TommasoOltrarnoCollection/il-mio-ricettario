@@ -89,7 +89,7 @@ export function App() {
     if (page === 'home') return <HomePage recipes={recipes} lang={lang}/>;
     if (page === 'categories') return <CategoriesPage recipes={recipes} categories={categories} lang={lang}/>;
     if (page === 'archive' || page === 'search' || page === 'favorites') return <CollectionPage page={page} lang={lang} recipes={recipes} categories={categories} favorites={favorites} onToggleFavorite={toggleFavorite} categoryKey={page === 'archive' ? key : undefined} query={page === 'search' ? key : undefined}/>;
-    if (recipe && page === 'recipe') return <RecipeDetail key={recipe.id} recipe={recipe} recipes={recipes} lang={lang} backHref={listing.current}/>;
+    if (recipe && page === 'recipe') return <RecipeDetail key={recipe.id} recipe={recipe} recipes={recipes} lang={lang} backHref={listing.current} bringAvailable={online && catalog.source === 'published'}/>;
     if (recipe && page === 'kitchen') return <Kitchen key={recipe.id} recipe={recipe} lang={lang} part={step}/>;
     return <section className="page-wrap"><h1>{it ? 'Pagina non trovata' : 'Page not found'}</h1><a className="action secondary" href="#archive">{it ? 'Vai all’archivio' : 'Browse the archive'}</a></section>;
   }

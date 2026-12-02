@@ -20,6 +20,7 @@ jobs:
       - run: node --test scripts/qa/release-catalog.test.mjs
       - run: npm run build
       - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: node scripts/qa/shopping-integration.mjs
       - run: npm run test:e2e
       - run: npm run test:published
       - run: BRACE_QA_BROWSER=webkit npm run test:published

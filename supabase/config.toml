@@ -6,3 +6,6 @@ major_version = 17
 [functions.antonino]
 verify_jwt = false
 static_files = ["./functions/antonino/magick.wasm"]
+
+[functions.bring-shopping]
+verify_jwt = false
