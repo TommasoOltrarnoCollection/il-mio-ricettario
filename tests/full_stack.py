@@ -150,17 +150,21 @@ def create():
     require(status >= 400, "anonymous draft photo disclosure")
     document["id"] = rid
     document["photos"] = [{"object_path": path, "provenance": "real", "alt_it": "Prova", "alt_en": "Test"}]
-    print("Publishing with separate test identity", flush=True)
+    status, _ = save(document, publisher_token, publish=True, revision=1)
+    require(status == 403, f"publisher edited another author's draft: HTTP {status}")
+    status, public_before = http("/rest/v1/recipes?select=id", token=publisher_token)
+    require(status == 200 and public_before == [], "publisher saw another author's draft")
+    # The disposable owner explicitly grants this author publication for this test.
+    sql(f"update private.recipe_authors set can_publish=true where user_id='{author}'")
+    print("Publishing with promoted test author", flush=True)
     incomplete = dict(document, it=dict(document["it"], sections=[]))
-    status, _ = save(incomplete, publisher_token, publish=True, revision=1)
+    status, _ = save(incomplete, author_token, publish=True, revision=1)
     require(status == 400, f"missing Italian method should prevent publication: HTTP {status}")
     incomplete = dict(document, ingredients=[dict(document["ingredients"][0], text_en=" \t ")])
-    status, _ = save(incomplete, publisher_token, publish=True, revision=1)
+    status, _ = save(incomplete, author_token, publish=True, revision=1)
     require(status == 400, f"blank English ingredient should prevent publication: HTTP {status}")
-    status, public_before = http("/rest/v1/recipes?select=id", token=publisher_token)
-    require(status == 200 and len(public_before) == 1, "publisher REST preflight failed")
     with ThreadPoolExecutor(max_workers=2) as workers:
-        attempts = [workers.submit(save, document, publisher_token, True, 1) for _ in range(2)]
+        attempts = [workers.submit(save, document, author_token, True, 1) for _ in range(2)]
         results = sorted((future.result() for future in attempts), key=lambda result: result[0])
     require([status for status, _ in results] == [200, 409] and results[0][1][0]["saved_revision"] == 2,
             f"concurrent publication failed: {results!r}")
@@ -170,9 +174,9 @@ def create():
     require(status in (401, 403), "anonymous client could read editorial identities")
     status, blob = http("/storage/v1/object/authenticated/recipe-photos/" + path, key=ANON)
     require(status == 200 and blob == PNG, f"public photo readback failed: {status}")
-    status, response = save(document, publisher_token, publish=True, revision=1)
+    status, response = save(document, author_token, publish=True, revision=1)
     require(status == 409, f"stale update should return HTTP 409, got {status}")
-    status, _ = save(document, publisher_token, publish=False, revision=2)
+    status, _ = save(document, author_token, publish=False, revision=2)
     require(status >= 400, "published recipe was silently unpublished")
     imported = recipe()
     imported["slug"] = "local-imported-source"
