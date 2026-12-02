@@ -110,5 +110,54 @@
     "fullSha256": "7347e5052a8a07a8cd9ecd6381d3a63bbb9e9ab50cf2a3b5c39c64334766ca50",
     "thumbSha256": "fad5bb0a44296511158549fe552bd0c38dccb8caf9595601993643c29de4210b",
     "width": 1448
+  },
+  "bun-di-patate-per-hamburger": {
+    "driveId": "1Rbpnl1yUFpezBw2GGp_RkK8oNLMkjvoA",
+    "sourceSha256": "1d36b1969c7f30de437e00c1096fbb1e358fe6f4c1329c998a36bef2b29828f9",
+    "fullSha256": "c342c43c52e916a17ec7b395ba7eeb6da40333b8c721c5038f9990415a7bce73",
+    "thumbSha256": "6e5aae4b921958953a02bc256fb20c92a371b7890cb3ff2ae116b9dc47bc4c24",
+    "width": 1448
+  },
+  "paccheri-cremosi-con-gorgonzola-speck-e-noci": {
+    "driveId": "1V5fD-EZO8hld_q5MJCJjVsxG00QOS4jT",
+    "sourceSha256": "9cda6e54c5c36f0979e64c659498512c9fb44e0a4f04ed9f65540087912351a0",
+    "fullSha256": "d016194f78382a2a3048a32c5db189fa4cae515be19a043b822229416ad57178",
+    "thumbSha256": "6df0bb96d6587589571b91608ed8bb28f6e033cd73a0cd25497f7e8040d36b89",
+    "width": 1448
+  },
+  "zuppa-rustica-d-orzo-porri-patate-verza-e-pancetta": {
+    "driveId": "1sQRr-dOlJ_BO-VrTH78sO2zkBgB1SG0b",
+    "sourceSha256": "e736eb931688f2d19ded2237638d0ceaaf7b3ccd613dfcdeb2a86b9873b45671",
+    "fullSha256": "8520cb95390f3bcc38f6a80a583a050e981d0f55bedfca652a0bc37a03745c60",
+    "thumbSha256": "18b7ee3667dc06307bdbdd6f01b4eb419969e6eb6132b68deaee10244cb9ef92",
+    "width": 1448
+  },
+  "sovracosce-di-pollo-alla-leffe-brune-scalogni-e-timo": {
+    "driveId": "1mFmn4_ISg0bbaU-MHzGarcyx3NBv5WgR",
+    "sourceSha256": "4b875df778afb927eed1434bffcb68416b79b26685372d7e95a9405c182fa0bf",
+    "fullSha256": "b2c2a031fc1da2d2584a9958a1997b655f5d93e55895bc0ec392fd5461bfc4f7",
+    "thumbSha256": "6b3df7c3ff3d2cea0e5e6be5a75a0ec0c08a0d3ac9e67d54244232d3156a6111",
+    "width": 1448
+  },
+  "arrosto-di-vitello-al-latte-con-scalogno-e-timo": {
+    "driveId": "1PdMi_qhCbxg07aMiosn2mVRLgYypyc3w",
+    "sourceSha256": "fd8a8b175816194eb1c610b62e31d3597b318c301b988c8927835230df8c8909",
+    "fullSha256": "ec505feae3518f215b4e816bd1700bc5efe47e7f923813f65f596298ff405a1e",
+    "thumbSha256": "b3611c369252e5e85a680159d01a2af6fdfa3028caa72e645970c36bfe912fcf",
+    "width": 1448
+  },
+  "rosticciana-a-bassa-temperatura": {
+    "driveId": "1Z4N4PlAZwoL6vTeAobLgjt6RWXtWJXbB",
+    "sourceSha256": "550dd8b1dac845fa83e0c9e9954076d22a920a1fe6404c57f83db0669abba8d8",
+    "fullSha256": "a0a2b00025a2892937ddd36f683cd7a1bf4ea5582d41a67623ad83ed76d903a2",
+    "thumbSha256": "68ad8786764a4bda4572c94f75a6741967f1137d92f362e6e7bcca0e808f79b2",
+    "width": 1448
+  },
+  "schiacciata-ad-alta-idratazione-75-metodo-rapido-3h30": {
+    "driveId": "1KRHv7ASmZmbJm6MZtC6mJwqfxMUUL1Lx",
+    "sourceSha256": "78b03ed190e183d508b9428671da76d3bd78d5c18a6382d8b2fdcac9b38c13f0",
+    "fullSha256": "4f641fdde628ea48dfdc7ce36c25a4bba688a64f9af60422d751e07502aacd68",
+    "thumbSha256": "deb687e803ae44921f7a22969105c2c163a93ffe924d0b362ec236bc7191eb2e",
+    "width": 1448
   }
 }

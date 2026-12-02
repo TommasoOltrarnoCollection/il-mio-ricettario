@@ -1,6 +1,6 @@
 # Fotografie approvate · candidato isolato
 
-Fonte: cartella Drive «Il mio ricettario / Foto». Le sedici fotografie abbinate sono state approvate da Tommaso e risultano in quella cartella il 1 dicembre 2026. Il PNG approvato rimane su Drive; nel repository ci sono solo derivati WebP a 480 px e massimo 1600 px, qualità 78/82, con metadati rimossi. I nomi incorporano i primi otto caratteri dello SHA-256 del PNG. Il file originale più grande, Schiacciata 24h, misura 4096 × 3072 px; gli altri misurano 766–1448 px di larghezza.
+Fonte: cartella Drive «Il mio ricettario / Foto». Al 2 dicembre 2026 sono presenti 25 PNG: 23 fotografie con approvazione esplicita e abbinate alle 27 ricette; Limoncello è approvato ma fuori catalogo; la guancia/sorra resta in revisione secondo il fascicolo. Il conteggio storico «24 del catalogo» include il file della guancia/sorra presente in cartella, ma la sua presenza non ne costituisce approvazione. Il PNG approvato rimane su Drive; nel repository ci sono solo derivati WebP a 480 px e massimo 1600 px, qualità 78/82, con metadati rimossi. I nomi incorporano i primi otto caratteri dello SHA-256 del PNG. Il file originale più grande, Schiacciata 24h, misura 4096 × 3072 px; gli altri misurano 766–1448 px di larghezza.
 
 | Ricetta | ID file Drive | SHA-256 PNG (prefisso) |
 | --- | --- | --- |
@@ -20,7 +20,18 @@ Fonte: cartella Drive «Il mio ricettario / Foto». Le sedici fotografie abbinat
 | Stinco alla birra scura | 1nDtJZyOa3jjra7NS6_yKNZWDmBHCy7Gf | 7f09498c |
 | Mezzi paccheri alla crema di arrosto al latte | 1wplxYVk7GnlOQXA2wnQnf27QFVFJEhNR | 3e7e9442 |
 | Minestra di farro, borlotti e cavolo nero | 1FjSpYodlg1Dxyl9vK99yWnSHOTvErUP9 | 0268b0b2 |
+| Bun di patate per Hamburger | 1Rbpnl1yUFpezBw2GGp_RkK8oNLMkjvoA | 1d36b196 |
+| Paccheri cremosi con gorgonzola, speck e noci | 1V5fD-EZO8hld_q5MJCJjVsxG00QOS4jT | 9cda6e54 |
+| Zuppa rustica d'orzo, porri, patate, verza e pancetta | 1sQRr-dOlJ_BO-VrTH78sO2zkBgB1SG0b | e736eb93 |
+| Sovracosce alla Leffe Brune | 1mFmn4_ISg0bbaU-MHzGarcyx3NBv5WgR | 4b875df7 |
+| Arrosto di vitello al latte | 1PdMi_qhCbxg07aMiosn2mVRLgYypyc3w | fd8a8b17 |
+| Rosticciana a bassa temperatura | 1Z4N4PlAZwoL6vTeAobLgjt6RWXtWJXbB | 550dd8b1 |
+| Schiacciata metodo rapido 3h30 | 1KRHv7ASmZmbJm6MZtC6mJwqfxMUUL1Lx | 78b03ed1 |
 
 «Limoncello.png» non corrisponde a una delle 27 ricette pubblicate e non è incluso. La foto della guancia/sorra brasata è ancora in revisione nella roadmap fotografica e non viene importata, anche se compare nella cartella. I mezzi paccheri sono il ritaglio autentico approvato e la minestra di farro la nuova versione approvata, entrambi registrati nel fascicolo. Le immagini dimostrative restano escluse dalla build Pages. Quando Tommaso approva una nuova fotografia, verificare file e ricetta, generare derivati da quel file, aggiungere il manifest `src/data/approved-photos.json`, ripetere build e collaudo responsive. Non importare file ancora in revisione. La copia offline dei derivati richiede un'azione esplicita, è eliminabile e usa URL versionati per evitare di servire immagini superate.
 
 Questi asset non sono ancora pubblicati: sono soltanto nel ramo candidato. Nessuna fotografia è stata caricata nel bucket Supabase.
+
+## Inventario del 2 dicembre 2026
+
+Le sette nuove foto sono state lette direttamente dagli originali Drive, identificate per ID, firmate SHA-256 e convertite in 14 WebP tramite `tools/integrate_approved_photos.py`. Il manifesto contiene 23 coppie e il gate Pages confronta lo SHA-256 di ciascun derivato nel pacchetto. Il CSS Brace applica la dissolvenza nella pagina ricetta, il componente `Photo` imposta il `srcset` a 480 px e alla larghezza massima del derivato, e la cache facoltativa usa URL versionati. Il PNG della guancia/sorra non è importato: il fascicolo registra il rifiuto della versione con contorno di purè; una diversa approvazione specifica deve precedere l'integrazione.
