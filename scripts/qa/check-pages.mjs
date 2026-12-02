@@ -4,9 +4,13 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-const root = new Set(['CNAME', 'assets', 'index.html', 'manifest.webmanifest', 'sw.js']);
+const root = new Set(['CNAME', 'assets', 'index.html', 'manifest.webmanifest', 'oauth', 'sw.js']);
 assert.deepEqual(new Set(await readdir('dist')), root);
 assert.equal(await readFile('dist/CNAME', 'utf8'), await readFile('CNAME', 'utf8'));
+
+assert.deepEqual(await readdir('dist/oauth'), ['consent']);
+assert.deepEqual(await readdir('dist/oauth/consent'), ['index.html']);
+assert.match(await readFile('dist/oauth/consent/index.html', 'utf8'), /Collega Antonino/);
 
 const assets = await readdir('dist/assets', {recursive:true, withFileTypes:true});
 const approved = JSON.parse(await readFile('src/data/approved-photos.json', 'utf8'));
@@ -37,5 +41,5 @@ for (const entry of assets) {
 }
 assert.deepEqual(seen, new Set(photos.keys()), 'Approved photo derivatives must all be packaged');
 const worker = await readFile('dist/sw.js', 'utf8');
-assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']/);
+assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|oauth\/consent\/index\.html|["']CNAME["']/);
 console.log('Pages package, host files and client credential boundary verified.');

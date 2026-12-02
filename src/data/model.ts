@@ -44,6 +44,7 @@ export interface Recipe extends RecipePhoto {
   minutes: number | null
   servings: number | null
   moldDiameterCm?: number
+  moldScaleBase?: number
   yieldLabel: Localized
   level: Localized
   nutrition: Nutrition | null
@@ -88,6 +89,7 @@ export function formatIngredientQuantity(item: Ingredient, base: number | null, 
 }
 
 export function scaledMoldServings(recipe: Recipe, diameter: number): number | null {
-  return recipe.moldDiameterCm && recipe.servings !== null
-    ? recipe.servings * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
+  const base = recipe.moldScaleBase ?? recipe.servings
+  return recipe.moldDiameterCm && base !== null
+    ? base * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
 }
