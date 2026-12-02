@@ -68,6 +68,8 @@ jobs:
           printf 'project_id = "il-mio-ricettario-ci"\n[db]\nmajor_version = 17\n' > supabase/config.toml
           if ! CI= supabase start >"$RUNNER_TEMP/recipe-stack-start.log" 2>&1; then
             echo "Disposable Supabase startup failed" >&2
+            tail -n 25 "$RUNNER_TEMP/recipe-stack-start.log" \
+              | sed -E 's/eyJ[A-Za-z0-9._-]{30,}/[redacted-jwt]/g; s/(service_role_key|anon_key|password|token)=[^[:space:]]+/\1=[redacted]/Ig; s#postgres(ql)?://[^[:space:]]+#[redacted-db-url]#g' >&2
             exit 1
           fi
       - name: Exercise author identity and full local recovery
