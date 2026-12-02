@@ -173,8 +173,8 @@ create function private.editorial_apple_weight(p_text text, p_lang text) returns
 language sql immutable set search_path = ''
 as $$
   select replace((regexp_match(btrim(p_text),case p_lang
-    when 'it' then '^Mele(?: Golden o Renette)?[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(peso intero\)$'
-    when 'en' then '^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(whole weight\)$'
+    when 'it' then '^Mele(?: Golden o Renette)?[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(peso intero\)\.?$'
+    when 'en' then '^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)[[:space:]]+[–—-][[:space:]]+([0-9]+(?:[.,][0-9]+)?)[[:space:]]+g[[:space:]]+\(whole weight\)\.?$'
     end,'i'))[1],',','.')::numeric
 $$;
 revoke all on function private.editorial_apple_weight(text,text) from public, anon, authenticated;
@@ -202,8 +202,10 @@ begin
          private.editorial_apple_weight(ingredient->>'text_en','en') as weight_en) as weight
        where weight.stored <> weight.weight_it or weight.stored <> weight.weight_en
          or weight.weight_it <> weight.weight_en
+         or (weight.stored is not null and (weight.weight_it is not null or weight.weight_en is not null)
+           and lower(btrim(coalesce(ingredient->>'unit',''))) <> 'g')
      )
-  then raise exception 'aggiorna il peso delle mele anche nel testo italiano e inglese' using errcode='22023'; end if;
+  then raise exception 'allinea il peso delle mele e l’unità in grammi con i testi italiano e inglese' using errcode='22023'; end if;
   for v_photo in select value from jsonb_array_elements(coalesce(p_document->'photos','[]')) loop
     v_path := v_photo->>'object_path';
     -- Revisions may retain photos already attached to this recipe, including legacy ones.

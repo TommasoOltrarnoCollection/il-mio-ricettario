@@ -162,8 +162,8 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
     const original = pair(str(item.text_it), str(item.text_en))
     // The original apple cake import leaves this exact whole weight in the text.
     const appleWeight = slug === 'torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci' &&
-      /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)$/iu.test(original.it.trim()) &&
-      /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)$/iu.test(original.en.trim())
+      /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)\.?$/iu.test(original.it.trim()) &&
+      /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)\.?$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
     const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null
     const amount = legacyAppleWeight ? 900 : storedAmount
@@ -216,10 +216,17 @@ export function readPublishedIngredients(input: unknown) {
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
   const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
   const yieldRow = /^(?:portions?|servings?|yield)$/i
-  const information = /(?:^|\brecipe\s+)info(?:rmation)?\b|\byield\b|^(?:servings?|portions?)$/i
-  const explicitYield = sections(en).filter(section => information.test(section.heading.trim()))
-    .map(section => tableValue(section.raw, yieldRow)).find(Boolean)
-  const englishYield = explicitYield || tableValue(english.notes, yieldRow) ||
+  let informationYield = ''
+  let dedicatedYield = ''
+  for (const section of sections(en)) {
+    const heading = section.heading.replace(/[*_`]/g, '').trim()
+    if (/(?:^|\b(?:recipe|general)\s+)info(?:rmation)?\b/i.test(heading)) {
+      informationYield ||= tableValue(section.raw, yieldRow)
+    } else if (!nutrition.test(heading) && /\byield\b|^(?:servings?|portions?)$/i.test(heading)) {
+      dedicatedYield ||= tableValue(section.raw, yieldRow)
+    }
+  }
+  const englishYield = informationYield || dedicatedYield || tableValue(english.notes, yieldRow) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   return {row, it, en, items, revision, measures, english, yieldLabels: pair(sourceYield, englishYield),
     ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}

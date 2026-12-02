@@ -315,6 +315,22 @@ begin
   exception when sqlstate '22023' then null;
   end;
 
+  document := jsonb_set(document,'{ingredients,0,quantity}','900');
+  begin
+    perform public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+      'expected_revision',3,'document',jsonb_set(document,'{ingredients,0,unit}','"kg"')));
+    raise exception 'conflicting apple unit reached approval';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
+      'expected_revision',3,'document',jsonb_set(document,'{ingredients,0,text_en}',
+        '"Golden Delicious or Reinette apples – 800 g (whole weight)."')));
+    raise exception 'weight conflict in only one language reached approval';
+  exception when sqlstate '22023' then null;
+  end;
+
+  document := jsonb_set(document,'{ingredients,0,quantity}','800');
   document := jsonb_set(jsonb_set(document,'{ingredients,0,text_it}','"Mele Golden o Renette – 800 g (peso intero)"'),
     '{ingredients,0,text_en}','"Golden Delicious or Reinette apples – 800 g (whole weight)"');
   proposal := public.editorial('stage',jsonb_build_object('proposal_id',proposal_id,'recipe_id',recipe,
