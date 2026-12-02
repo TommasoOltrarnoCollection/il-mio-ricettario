@@ -104,6 +104,9 @@ try {
     const image = page.locator('.recipe-hero img[src*="/assets/approved/carbonara-"]');
     await brace(image).toBeVisible();
     await image.evaluate(element => element.decode());
+    await brace(page.locator('.recipe-hero .recipe-photo figcaption')).toHaveCount(0);
+    await brace(page.getByText('Immagine generata e approvata', {exact: true})).toHaveCount(0);
+    await brace(page.getByText('Generated and approved image', {exact: true})).toHaveCount(0);
     assert.ok(await image.evaluate(element => element.naturalWidth > 0));
     await brace(image).toHaveAttribute('srcset', /carbonara-.*-thumb\.webp 480w/);
   }
