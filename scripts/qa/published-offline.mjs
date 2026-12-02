@@ -65,6 +65,15 @@ const dist = join(work, 'dist');
 const seen = [];
 let editorialMode = false;
 let catalogMode = 'published';
+let editorialFull = 'hold';
+let pendingFull;
+function respondFull() {
+  const response = pendingFull;
+  pendingFull = undefined;
+  if (editorialFull === 'failed') response.writeHead(503).end();
+  else response.writeHead(200,{'Content-Type':'image/webp'})
+    .end(editorialFull === 'truncated' ? fullBytes.subarray(0, 100) : fullBytes);
+}
 const api = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -85,7 +94,8 @@ const api = createServer((req, res) => {
     res.writeHead(200, {'Content-Type': 'application/json'})
       .end(JSON.stringify(catalogMode === 'empty' || url.searchParams.has('id') ? [] : [recipe, companion, approved, ...(editorialMode ? [editorial] : [])]));
   } else if (editorialMode && url.pathname === '/storage/v1/object/authenticated/recipe-photos/' + editorialFolder + '/full.webp') {
-    res.writeHead(200,{'Content-Type':'image/webp'}).end(fullBytes);
+    pendingFull = res;
+    if (editorialFull !== 'hold') respondFull();
   } else if (editorialMode && url.pathname === '/storage/v1/object/authenticated/recipe-photos/' + editorialFolder + '/thumb.webp') {
     res.writeHead(200,{'Content-Type':'image/webp'}).end(thumbBytes);
   } else {
@@ -181,7 +191,8 @@ try {
 
   await page.getByRole('button', {name:'App e uso offline'}).click();
   await page.getByRole('button', {name:'Rendi disponibile offline'}).click();
-  await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('ricettario.public.v1:')));
+  const offlineStatus = page.getByRole('dialog').getByRole('status').first();
+  await brace(offlineStatus).toHaveText('Catalogo disponibile offline');
   await page.waitForFunction(async version => {
     const cache = await caches.open('ricettario.approved-photos.v1');
     const base = `./assets/approved/carbonara-${version}`;
@@ -230,8 +241,22 @@ try {
     // Simulate a publication added after the initial catalog and service worker were loaded.
     editorialMode = true;
     await page.goto(appURL + '/#home');
-    await page.reload({waitUntil:'domcontentloaded'});
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
+    await page.getByRole('button', {name:'App and offline use'}).click();
+    await expect.poll(() => !!pendingFull).toBe(true);
+    await brace(offlineStatus).toHaveText('Downloading photos');
+    editorialFull = 'failed';
+    respondFull();
+    await brace(offlineStatus).toHaveText('Offline catalogue with some photos missing');
+    const retryPhotos = page.getByRole('button',{name:'Retry downloading photos'});
+    editorialFull = 'truncated';
+    await retryPhotos.click();
+    await brace(offlineStatus).toHaveText('Offline catalogue with some photos missing');
+    editorialFull = 'complete';
+    await retryPhotos.click();
+    await brace(offlineStatus).toHaveText('Catalogue available offline');
+    await page.getByRole('button', {name:'Close', exact:true}).click();
     await page.goto(appURL + '/#archive/primi');
     await brace(page.getByRole('link',{name:/Dynamic gnocchi/})).toBeVisible();
     await page.goto(appURL + '/#search');
@@ -263,6 +288,7 @@ try {
   console.log(`Passed (${stackURL ? 'local Supabase' : 'HTTP fixture'}, ${device + (mobile ? ' WebKit' : ' Chromium')}): anonymous catalog, approved-photo gate, offline deep link and English kitchen.`);
 
 } finally {
+  pendingFull?.destroy();
   await browser?.close();
   await app?.close();
   if (api.listening) await new Promise(resolve => api.close(resolve));

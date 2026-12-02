@@ -4,6 +4,10 @@ insert into auth.users(id) values ('61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 insert into private.recipe_authors(user_id,can_publish,editorial_only) values ('61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true,true);
 insert into private.editorial_members(user_id,oauth_client_id) values
   ('61234567-aaaa-4aaa-8aaa-aaaaaaaaaaaa','61234567-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+insert into auth.users(id) values ('61234567-eeee-4eee-8eee-eeeeeeeeeeee');
+insert into private.recipe_authors(user_id,can_publish,editorial_only) values ('61234567-eeee-4eee-8eee-eeeeeeeeeeee',true,true);
+insert into private.editorial_members(user_id,oauth_client_id) values
+  ('61234567-eeee-4eee-8eee-eeeeeeeeeeee','61234567-ffff-4fff-8fff-ffffffffffff');
 insert into public.recipes(slug,category,status) values ('editorial-private-seed','primi','draft');
 
 set local role anon;
@@ -106,7 +110,8 @@ do $$
 declare request jsonb := current_setting('ricettario.test_request')::jsonb;
 declare approval jsonb := current_setting('ricettario.test_approval')::jsonb;
 declare doc jsonb := request->'document';
-declare first_saved jsonb; edit jsonb; stale jsonb; restored jsonb; recipe uuid; response jsonb;
+declare first_saved jsonb; edit jsonb; stale jsonb; recipe uuid; response jsonb;
+declare replacement text := public.photo_upload_folder()::text || '/editorial-' || repeat('b',64);
 begin
   first_saved := public.editorial('publish',approval);
   recipe := (first_saved->>'recipe_id')::uuid;
@@ -120,8 +125,12 @@ begin
     raise exception 'normalized duplicate accepted';
   exception when sqlstate 'PT409' then null;
   end;
+  insert into storage.objects(bucket_id,name) values
+    ('recipe-photos',replacement || '/original.png'),('recipe-photos',replacement || '/full.webp'),('recipe-photos',replacement || '/thumb.webp');
   edit := public.editorial('stage',jsonb_build_object('proposal_id',gen_random_uuid(),'recipe_id',recipe,'expected_revision',1,
-    'document',jsonb_set(doc,'{ingredients,0,quantity}','120')));
+    'document',jsonb_set(
+      jsonb_set(jsonb_set(doc,'{ingredients,0,quantity}','120'),'{photos,0,object_path}',to_jsonb(replacement || '/full.webp')),
+      '{photos,1,object_path}',to_jsonb(replacement || '/thumb.webp'))));
   stale := public.editorial('stage',jsonb_build_object('proposal_id',gen_random_uuid(),'recipe_id',recipe,'expected_revision',1,
     'document',jsonb_set(doc,'{ingredients,0,quantity}','140')));
   if (select quantity from public.recipe_ingredients where recipe_id=recipe) <> 100 then raise exception 'draft replaced live recipe'; end if;
@@ -132,9 +141,74 @@ begin
     raise exception 'stale approval accepted';
   exception when sqlstate 'PT409' then null;
   end;
-  restored := public.editorial('restore',jsonb_build_object('proposal_id',gen_random_uuid(),'recipe_id',recipe,'expected_revision',2,'revision',1));
-  if (select quantity from public.recipe_ingredients where recipe_id=recipe) <> 120 then raise exception 'restore published too soon'; end if;
-  response := public.editorial('publish',jsonb_build_object('proposal_id',restored->>'proposal_id','approval',restored->>'approval'));
+  perform set_config('ricettario.test_recipe',recipe::text,true);
+end $$;
+reset role;
+
+-- A second enrolled author restores the first author's now-unlinked photos.
+set local request.jwt.claim.sub='61234567-eeee-4eee-8eee-eeeeeeeeeeee';
+set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee","client_id":"61234567-ffff-4fff-8fff-ffffffffffff"}';
+set local role authenticated;
+do $$
+declare recipe uuid := current_setting('ricettario.test_recipe')::uuid;
+declare folder text := current_setting('ricettario.test_request')::jsonb#>>'{document,photos,0,object_path}';
+declare restored jsonb; abandoned jsonb; restore_request jsonb;
+begin
+  folder := regexp_replace(folder, '/full\.webp$', '');
+  if exists(select name from storage.objects where bucket_id='recipe-photos' and name like folder || '/%')
+  then raise exception 'history is visible without a proposal'; end if;
+  restore_request := jsonb_build_object('proposal_id',gen_random_uuid(),'recipe_id',recipe,'expected_revision',2,'revision',1);
+  abandoned := public.editorial('restore',restore_request);
+  perform public.editorial('discard',jsonb_build_object('proposal_id',abandoned->>'proposal_id'));
+  if exists(select name from storage.objects where bucket_id='recipe-photos' and name like folder || '/%')
+  then raise exception 'discarded proposal still grants access'; end if;
+  restored := public.editorial('restore',jsonb_set(restore_request,'{proposal_id}',to_jsonb(gen_random_uuid())));
+  if (select quantity from public.recipe_ingredients where recipe_id=recipe) <> 120
+    or (select count(*) from storage.objects where bucket_id='recipe-photos' and name like folder || '/%') <> 2
+    or exists(select name from storage.objects where bucket_id='recipe-photos' and name = folder || '/original.png')
+  then raise exception 'historical preview eligibility or privacy failed'; end if;
+  begin
+    insert into storage.objects(bucket_id,name) values ('recipe-photos',folder || '/unexpected.webp');
+    raise exception 'proposal allowed writes to another author storage';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('ricettario.test_history',folder,true);
+  perform set_config('ricettario.test_restore',jsonb_build_object('proposal_id',restored->>'proposal_id','approval',restored->>'approval')::text,true);
+end $$;
+reset role;
+
+set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee","client_id":"61234567-cccc-4ccc-8ccc-cccccccccccc"}';
+set local role authenticated;
+do $$
+begin
+  if exists(select name from storage.objects where bucket_id='recipe-photos' and name like current_setting('ricettario.test_history') || '/%')
+  then raise exception 'wrong OAuth client can read historical preview'; end if;
+end $$;
+reset role;
+
+set local request.jwt.claim.sub='';
+set local request.jwt.claims='{}';
+set local role anon;
+do $$
+begin
+  if exists(select name from storage.objects where bucket_id='recipe-photos' and name like current_setting('ricettario.test_history') || '/%')
+  then raise exception 'anonymous historical preview'; end if;
+  begin
+    insert into storage.objects(bucket_id,name) values ('recipe-photos',current_setting('ricettario.test_history') || '/unexpected.webp');
+    raise exception 'anonymous Storage write';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+set local request.jwt.claim.sub='61234567-eeee-4eee-8eee-eeeeeeeeeeee';
+set local request.jwt.claims='{"sub":"61234567-eeee-4eee-8eee-eeeeeeeeeeee","client_id":"61234567-ffff-4fff-8fff-ffffffffffff"}';
+set local role authenticated;
+do $$
+declare recipe uuid := current_setting('ricettario.test_recipe')::uuid;
+declare response jsonb;
+begin
+  response := public.editorial('publish',current_setting('ricettario.test_restore')::jsonb);
   if response->>'revision' <> '3' or response->>'restored_from' <> '1' or
       jsonb_array_length(public.editorial('revisions',jsonb_build_object('recipe_id',recipe))) <> 3 or
       (public.editorial('get',jsonb_build_object('recipe_id',recipe))#>>'{document,ingredients,0,quantity}') <> '100'

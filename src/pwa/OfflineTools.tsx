@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Language, Recipe } from '../data';
+import type { Catalog, Language } from '../data';
 import { offlineChoiceKey, offlineSelected, removeOfflineCopy, syncStoragePhotos } from '../data/catalog';
+import { cachedPhoto, readCompletePhoto } from '../data/photoDownload';
 import { approvedPhotoPaths } from '../data/approvedPhotos';
 import { cookbook } from '../cooking/hooks';
 import './pwa.css';
@@ -27,15 +28,10 @@ async function cacheStaticPhotos(cacheName: string, paths: readonly string[], si
   await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
     while (next < pending.length && !signal.aborted && offlineSelected()) {
       const url = pending[next++];
-      if (await cache.match(url)) continue;
       try {
+        if (await cachedPhoto(cache, url, true)) continue;
         const response = await fetch(url, {cache:'reload', signal});
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('image/webp')) {
-          complete = false;
-          continue;
-        }
-        // Read the body before checking consent again. Removing the copy can interrupt a download.
-        const photo = await response.blob();
+        const photo = await readCompletePhoto(response, true);
         if (!signal.aborted && offlineSelected()) await cache.put(url, new Response(photo, {
           headers:{'content-type':photo.type},
         }));
@@ -44,7 +40,7 @@ async function cacheStaticPhotos(cacheName: string, paths: readonly string[], si
       }
     }
   }));
-  return complete && !signal.aborted && offlineSelected();
+  return complete && next === pending.length && !signal.aborted && offlineSelected();
 }
 
 async function prepareStaticPhotos(signal: AbortSignal) {
@@ -56,7 +52,7 @@ async function prepareStaticPhotos(signal: AbortSignal) {
   return results.every(Boolean);
 }
 
-export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalogChange}: {lang: Language; collectionReady: boolean; publishedRecipes: readonly Recipe[] | undefined; onCatalogChange: () => void}) {
+export function OfflineTools({lang, catalog, onCatalogChange}: {lang: Language; catalog: Catalog | null; onCatalogChange: () => void}) {
   const it = lang === 'it';
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,24 +62,24 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
   const [update, setUpdate] = useState(false);
   const [selected, setSelected] = useState(offlineSelected);
   const [notice, setNotice] = useState('');
-  const [photosReady, setPhotosReady] = useState<boolean | null>(null);
-  const staticSync = useRef<AbortController | null>(null);
+  const [photoResult, setPhotoResult] = useState<{catalog: Catalog; ready: boolean} | null>(null);
+  const photosReady = photoResult?.catalog === catalog ? photoResult?.ready ?? null : null;
+  const photoSync = useRef<AbortController | null>(null);
   const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   useEffect(() => {
-    if (!selected || !collectionReady) return;
+    if (!selected || !catalog?.offlineAvailable) return;
     const controller = new AbortController();
-    staticSync.current = controller;
-    void prepareStaticPhotos(controller.signal).catch(() => false).then(ready => {
-      if (!controller.signal.aborted) setPhotosReady(ready);
+    photoSync.current = controller;
+    const {signal} = controller;
+    void Promise.allSettled([
+      prepareStaticPhotos(signal),
+      syncStoragePhotos(catalog.recipes, signal),
+    ]).then(results => {
+      if (!signal.aborted) setPhotoResult({catalog, ready:results.every(result =>
+        result.status === 'fulfilled' && result.value)});
     });
     return () => controller.abort();
-  }, [selected, collectionReady]);
-  useEffect(() => {
-    if (!selected || !collectionReady || !publishedRecipes) return;
-    const controller = new AbortController();
-    void syncStoragePhotos(publishedRecipes, controller.signal).catch(() => { /* Optional image cache. */ });
-    return () => controller.abort();
-  }, [selected, collectionReady, publishedRecipes]);
+  }, [selected, catalog]);
   useEffect(() => {
     let live = true;
     const listeners = new AbortController();
@@ -119,16 +115,16 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
   }, []);
   let offlineStatus = it ? 'Catalogo offline non attivo' : 'Offline catalogue is not enabled';
   if (status === 'preparing') offlineStatus = it ? 'Preparazione dell’app in corso' : 'Preparing the app';
-  if (status === 'ready' && collectionReady && selected) {
+  if (status === 'ready' && catalog?.offlineAvailable && selected) {
     if (photosReady === null) offlineStatus = it ? 'Scaricamento delle foto in corso' : 'Downloading photos';
     else if (photosReady) offlineStatus = it ? 'Catalogo disponibile offline' : 'Catalogue available offline';
     else offlineStatus = it ? 'Catalogo offline con alcune foto mancanti' : 'Offline catalogue with some photos missing';
   }
 
   async function toggleOffline() {
-    setPhotosReady(null);
+    setPhotoResult(null);
     if (selected) {
-      staticSync.current?.abort();
+      photoSync.current?.abort();
       setSelected(false);
       await removeOfflineCopy();
       try {
@@ -145,8 +141,8 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
     }
   }
   async function clearLocal() {
-    staticSync.current?.abort();
-    setPhotosReady(null);
+    photoSync.current?.abort();
+    setPhotoResult(null);
     try { for (const key of Object.keys(localStorage)) if (key.startsWith('ricettario.')) localStorage.removeItem(key); } catch { /* Browser storage may be blocked. */ }
     try { const registration = await navigator.serviceWorker?.getRegistration(new URL(import.meta.env.BASE_URL, location.href).href); await registration?.unregister(); } catch { /* Registration may be unavailable. */ }
     try { for (const key of await caches.keys()) if (key.startsWith(`brace:${new URL(import.meta.env.BASE_URL, location.href).href}:`) || key === 'ricettario.public-photos.v1' || key === 'ricettario.demo-photos.v1' || key === 'ricettario.approved-photos.v1') await caches.delete(key); } catch { /* Cache Storage may be blocked. */ }
@@ -163,6 +159,8 @@ export function OfflineTools({lang, collectionReady, publishedRecipes, onCatalog
       <h2 id="install-title">{it ? 'Il ricettario sul dispositivo' : 'The recipe book on your device'}</h2>
       <h3>{it ? 'Consultazione offline' : 'Offline reading'}</h3><p role="status">{offlineStatus}</p>
       <p>{it ? 'La copia delle ricette su questo dispositivo è facoltativa. Puoi attivarla e rimuoverla qui.' : 'Saving recipes on this device is optional. Enable and remove the copy here.'}</p>
+      {status === 'ready' && selected && photosReady === false && <button type="button" className="action secondary"
+        onClick={() => {setPhotoResult(null); onCatalogChange();}}>{it ? 'Riprova a scaricare le foto' : 'Retry downloading photos'}</button>}
       <button type="button" className="action secondary" onClick={toggleOffline}>{selected ? (it ? 'Rimuovi catalogo offline' : 'Remove offline catalogue') : (it ? 'Rendi disponibile offline' : 'Make available offline')}</button>
       <h3>{it ? 'Dati del dispositivo' : 'Device data'}</h3>
       <p>{it ? 'Elimina lingua, preferiti, timer, stato cucina, copia del catalogo e cache dell’app.' : 'Delete language, favourites, timers, kitchen state, catalogue copy and app cache.'}</p>

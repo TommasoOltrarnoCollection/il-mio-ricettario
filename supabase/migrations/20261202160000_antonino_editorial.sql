@@ -94,6 +94,25 @@ as $$
     and case when private.is_editorial_member() then private.editorial_access()
              else auth.jwt()->>'client_id' is null end
 $$;
+-- A historical photo can be previewed while it is part of the caller's current
+-- private proposal. The proposal is validated before insertion and grants no write access.
+create function private.editorial_proposal_photo(p_path text) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select private.editorial_access()
+    and p_path !~ '/editorial-[0-9a-f]{64}/original\.'
+    and exists (
+      select 1 from private.editorial_proposals p join public.recipes r on r.id = p.recipe_id
+      where p.actor_id = auth.uid() and p.published_revision is null and p.discarded_at is null
+        and p.base_revision = r.revision and (r.status = 'published' or r.created_by = auth.uid())
+        and (p.document->'photos') @> jsonb_build_array(jsonb_build_object('object_path', p_path))
+    )
+$$;
+revoke all on function private.editorial_proposal_photo(text) from public, anon, authenticated;
+grant execute on function private.editorial_proposal_photo(text) to authenticated;
+create policy recipe_photo_storage_proposal_read on storage.objects for select to authenticated
+  using (bucket_id = 'recipe-photos' and private.editorial_proposal_photo(name));
+
 -- Old installed PWAs still select this column. New editorial provenance lives in
 -- the private proposal and version snapshot, with a null public projection.
 alter table public.recipe_photos alter column provenance drop not null;

@@ -1,5 +1,6 @@
 import { parsePublicConfig, type PublicConfig } from './config'
 import type { Recipe } from './model'
+import { cachedPhoto, readCompletePhoto } from './photoDownload'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 export interface Catalog { recipes: Recipe[]; source: 'demo' | 'published' | 'offline'; offlineAvailable: boolean }
@@ -99,19 +100,29 @@ function storagePhotos(recipes: readonly Recipe[]) {
       .map(path => ({path, revision}))))
 }
 
-export async function syncStoragePhotos(recipes: readonly Recipe[], signal: AbortSignal) {
+export async function syncStoragePhotos(recipes: readonly Recipe[], signal: AbortSignal): Promise<boolean> {
+  const photos = storagePhotos(recipes)
+  if (!photos.length) return !signal.aborted && offlineSelected()
   const config = publicConfig()
-  if (!config || !offlineSelected() || !globalThis.caches) return
-  const pending = storagePhotos(recipes)
+  if (!config || !offlineSelected() || !globalThis.caches) return false
+  const pending = [...new Map(photos.map(photo => [photoKey(config.url, photo.path, photo.revision), photo])).entries()]
   const cache = await caches.open(photoCacheName)
   let next = 0
+  let complete = true
   await Promise.all(Array.from({length:Math.min(4, pending.length)}, async () => {
     while (next < pending.length && !signal.aborted && offlineSelected()) {
-      const {path, revision} = pending[next++]
-      if (await cache.match(photoKey(config.url, path, revision))) continue
-      try { await readPhoto(config, path, revision, signal) } catch { /* Optional image. */ }
+      const [key, {path, revision}] = pending[next++]
+      const webp = path.endsWith('.webp')
+      try {
+        if (await cachedPhoto(cache, key, webp)) continue
+        await readPhoto(config, path, revision, signal)
+        if (!await cachedPhoto(cache, key, webp)) complete = false
+      } catch {
+        complete = false
+      }
     }
   }))
+  return complete && next === pending.length && !signal.aborted && offlineSelected()
 }
 
 async function prunePhotos(config: PublicConfig, recipes: Recipe[]): Promise<void> {
@@ -201,8 +212,7 @@ export async function readPhoto(config: PublicConfig, path: string, revision: nu
     return await boundedRead(signal, async readSignal => {
       const response = await request(url, {method:'GET', credentials:'omit', redirect:'error', cache:'no-store', headers:headers(config), signal:readSignal})
       if (!response.ok) throw new ResponseError(response.status)
-      if (!/^image\/(?:jpeg|png|webp|avif)(?:;|$)/i.test(response.headers.get('content-type') || '')) throw new Error('Unexpected public photograph type')
-      const blob = await response.blob()
+      const blob = await readCompletePhoto(response, path.endsWith('.webp'))
       checkCancelled(readSignal)
       // Store decoded response bytes only, without headers or authorization parameters.
       try { if (offlineSelected()) await cache?.put(key, new Response(blob)) } catch { /* Display even when the cache is full. */ }
@@ -211,9 +221,9 @@ export async function readPhoto(config: PublicConfig, path: string, revision: nu
   } catch (error) {
     checkCancelled(signal)
     if (temporaryFailure(error)) {
-      let previous: Response | undefined
-      try { previous = await cache?.match(key) } catch { /* No usable local copy. */ }
-      if (previous) return previous.blob()
+      let previous: Blob | undefined
+      try { if (cache) previous = await cachedPhoto(cache, key, path.endsWith('.webp')) } catch { /* No usable local copy. */ }
+      if (previous) return previous
     } else {
       try { await cache?.delete(key) } catch { /* Optional cache. */ }
     }
