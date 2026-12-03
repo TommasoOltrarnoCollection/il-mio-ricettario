@@ -72,6 +72,26 @@ describe('Brace catalog', () => {
     pending.recipe_texts[1].translation_state = 'pending'
     expect(mapPublishedRow(pending)).toBeNull()
   })
+  it('recovers measured legacy weights and shows variable total times without inventing missing values', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'Per la torta',group_en:'For the cake',text_it:'Mele Golden o Renette – 900 g (peso intero)',text_en:'Golden apples — 900 g (whole weight)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'Per la torta',group_en:'For the cake',text_it:'Sale – q.b.',text_en:'Salt — to taste',quantity:null,unit:null,scalable:false},
+    ]
+    source.info_raw = "| Tempo totale | 3 h 30'–4 h 30' |"
+    const recipe = mapPublishedRow(source)!
+    const apples = recipe.ingredients[0].items[0]
+    expect(apples.name.it).toBe('Mele Golden o Renette (peso intero)')
+    expect(apples.scalable).toBe(true)
+    expect(formatIngredientQuantity(apples,4,8,'it')).toBe('1.800 g')
+    expect(recipe.ingredients[0].items[1]).toMatchObject({amount:null,scalable:false})
+    expect(recipe.timeLabel?.it).toBe('3 h 30 min–4 h 30 min')
+    expect(recipe.minutes).toBeNull()
+    const missing = mapPublishedRow({...source, info_raw:''})!
+    expect(missing.timeLabel).toEqual({it:'Tempo non indicato', en:'Time not specified'})
+    const ambiguous = {...source, recipe_ingredients:[{...source.recipe_ingredients[0], text_it:'Mele – 800–900 g',text_en:'Apples – 800–900 g'}]}
+    expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
+  })
   it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
     const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
       recipe_photos:[{ordinal:0,object_path:'../private.jpg',provenance:'real'}]})!
