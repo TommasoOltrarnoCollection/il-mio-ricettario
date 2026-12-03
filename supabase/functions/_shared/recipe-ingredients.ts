@@ -22,6 +22,7 @@ export interface RecipeMeasures {
   moldScaleBase?: number
   batchUnit?: {singular: Localized; plural: Localized}
   gramBatchSize?: number
+  multiplierBase?: number
 }
 
 export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language, useGrouping?: boolean): string {
@@ -269,7 +270,7 @@ function bilingualLegacy(original: Localized): LegacyAmount | null {
     en:{name:en[1].trim(),unit:el[3].trim(),separate:false}}
 }
 
-function groups(items: Row[], canScale: boolean, revision: number, slug: string): IngredientGroup[] {
+function groups(items: Row[], canScale: boolean, revision: number, slug: string, multiplier = false): IngredientGroup[] {
   const result: IngredientGroup[] = []
   for (const item of items) {
     const group = pair(str(item.group_it), str(item.group_en))
@@ -292,7 +293,7 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
     const amount = storedAmount ?? inferred?.amount ?? ranged?.min ?? legacy?.amount ?? (legacyAppleWeight ? 900 : null)
     const it = inferred?.it ?? ranged?.it ?? legacy?.it ?? (amount !== null && parseIngredient(original.it, amount, str(item.unit)))
     const en = inferred?.en ?? ranged?.en ?? legacy?.en ?? (amount !== null && parseIngredient(original.en, amount, str(item.unit)))
-    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred || ranged || legacy) && it && en)
+    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred || ranged || legacy || (multiplier && storedAmount !== null)) && it && en)
     // An author's name-only fields still need their measured amount at the source yield.
     const showAmount = it && en && (scalable || (it.separate && en.separate))
     target.items.push({
@@ -335,10 +336,12 @@ export function readPublishedIngredients(input: unknown) {
   const servings = base !== null && base > 0 && (numericYield || batchUnit) ? base : null
   const diameter = moldDiameter(str(row.info_raw), it)
   const scaleBase = servings ?? (diameter && base === diameter && /^cm$/i.test(unit.trim()) ? 1 : null)
+  const multiplierBase = scaleBase === null && base === null && revision <= 2 ? 1 : undefined
   const measures: RecipeMeasures = {
     servings,
     ...(batchUnit ? {batchUnit} : {}),
     ...(gramBatchSize ? {gramBatchSize: Number(gramBatchSize)} : {}),
+    ...(multiplierBase ? {multiplierBase} : {}),
     ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
   }
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
@@ -357,16 +360,17 @@ export function readPublishedIngredients(input: unknown) {
   const englishYield = informationYield || dedicatedYield || tableValue(english.notes, yieldRow) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   return {row, it, en, items, revision, measures, english, yieldLabels: pair(sourceYield, englishYield),
-    ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}
+    ingredients: groups(items, scaleBase !== null || multiplierBase !== undefined, revision, str(row.slug), multiplierBase !== undefined)}
 }
 
 export function ingredientLine(item: Ingredient, recipe: RecipeMeasures, target: number | null, lang: Language, useGrouping?: boolean) {
-  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings, target, lang, useGrouping)
+  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings ?? recipe.multiplierBase ?? null, target, lang, useGrouping)
   return [amount, item.name[lang]].filter(Boolean).join(' ')
 }
 
 export function yieldLabel(recipe: RecipeMeasures, target: number, lang: Language) {
   const count = target.toLocaleString(lang)
+  if (recipe.multiplierBase) return '×' + target.toLocaleString(lang)
   if (recipe.gramBatchSize) return (target * recipe.gramBatchSize).toLocaleString(lang) + ' g'
   const batch = recipe.batchUnit
   if (batch) return count + ' ' + (target === 1 ? batch.singular : batch.plural)[lang]
