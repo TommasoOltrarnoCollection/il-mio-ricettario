@@ -119,6 +119,23 @@ describe('Brace catalog', () => {
     expect(later[0].scalable).toBe(false)
     expect(later[1].amount).toBeNull()
   })
+  it('makes no-yield historical marinades scalable only by an explicit batch multiplier', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Miele – 2 cucchiai',text_en:'Honey – 2 tablespoons',quantity:2,unit:'cucchiai',scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Aglio – 1 spicchio',text_en:'Garlic – 1 clove',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
+    ]
+    const original = mapPublishedRow({...source,base_yield:null,yield_unit:'',portions_raw:''})!
+    expect(original.servings).toBeNull()
+    expect(original.multiplierBase).toBe(1)
+    expect(yieldLabel(original,3,'it')).toBe('×3')
+    expect(formatIngredientQuantity(original.ingredients[0].items[0],1,3,'it')).toBe('6 cucchiai')
+    expect(formatIngredientQuantity(original.ingredients[0].items[1],1,3,'en')).toBe('3 clove')
+    expect(original.ingredients[0].items[2].scalable).toBe(false)
+    const later = mapPublishedRow({...source,base_yield:null,revision:3})!
+    expect(later.multiplierBase).toBeUndefined()
+  })
   it('shows a 500 g muesli batch as grams while scaling ingredients once per 50 g step', () => {
     const source = published()
     const batch = mapPublishedRow({...source,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'})!
