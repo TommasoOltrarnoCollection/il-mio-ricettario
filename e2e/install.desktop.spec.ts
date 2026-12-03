@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('installs and launches Brace as a standalone application', async ({baseURL}) => {
+test('installs and launches Oltrarno Ricette as a standalone application', async ({baseURL}) => {
   const profile = await mkdtemp(join(tmpdir(), 'brace-install-'));
   const url = new URL('./', baseURL).href;
   const context = await chromium.launchPersistentContext(profile, {
@@ -13,9 +13,11 @@ test('installs and launches Brace as a standalone application', async ({baseURL}
     const page = context.pages()[0] || await context.newPage();
     await page.goto(url);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await expect(page).toHaveTitle('Oltrarno Ricette');
     const session = await context.newCDPSession(page);
     const parsed = await session.send('Page.getAppManifest');
     expect(parsed.manifest?.id).toBe(url);
+    expect(parsed.manifest?.name).toBe('Oltrarno Ricette');
     await expect.poll(async () => (await session.send('Page.getInstallabilityErrors')).installabilityErrors.map(e => e.errorId)).toEqual([]);
     await session.send('PWA.install', {manifestId: url, installUrlOrBundleUrl: url});
     try {
