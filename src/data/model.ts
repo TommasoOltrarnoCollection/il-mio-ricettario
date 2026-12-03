@@ -34,6 +34,7 @@ export interface Recipe extends RecipePhoto, RecipeMeasures {
   category: Category
   additionalPhotos?: RecipePhoto[]
   minutes: number | null
+  timeLabel?: Localized
   yieldLabel: Localized
   level: Localized
   nutrition: Nutrition | null
