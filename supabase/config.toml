@@ -1,0 +1,8 @@
+project_id = "il-mio-ricettario"
+
+[db]
+major_version = 17
+
+[functions.bring-shopping]
+# Bring! fetches public published recipes without user credentials.
+verify_jwt = false
