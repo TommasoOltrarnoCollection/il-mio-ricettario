@@ -18,7 +18,10 @@ export interface Ingredient {
   id: string
   name: Localized
   amount: number | null
+  maxAmount?: number
   unit: Localized
+  quantityNote?: Localized
+  secondary?: { amount: number; maxAmount?: number; unit: Localized; prefix: Localized; suffix: Localized }
   scalable: boolean
   eggCount?: number
   eggKind?: 'whole' | 'yolk'
@@ -34,7 +37,14 @@ export interface RecipePhoto {
   imageAlt: Localized
   imageCredit: Localized
 }
-export interface Recipe extends RecipePhoto {
+export interface RecipeMeasures {
+  moldScaleBase?: number
+  batchUnit?: {singular: Localized; plural: Localized}
+  gramBatchSize?: number
+  multiplierBase?: number
+}
+
+export interface Recipe extends RecipePhoto, RecipeMeasures {
   id: string
   slug: string
   title: Localized
@@ -42,6 +52,7 @@ export interface Recipe extends RecipePhoto {
   category: Category
   additionalPhotos?: RecipePhoto[]
   minutes: number | null
+  timeLabel?: Localized
   servings: number | null
   moldDiameterCm?: number
   yieldLabel: Localized
@@ -70,24 +81,46 @@ export function searchRecipes(recipes: Recipe[], query: string): Recipe[] {
   })
 }
 
-export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language): string {
+export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language, useGrouping?: boolean): string {
   if (item.amount === null) return ''
   const quantity = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.amount * target / base : item.amount
   const precision = quantity > 0 && quantity < 0.0001
     ? {maximumSignificantDigits: 3}
     : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
-  const number = new Intl.NumberFormat(lang, precision).format(quantity)
-  const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
-  if (item.eggCount === undefined || base === null || target === null) return measured
+  const number = new Intl.NumberFormat(lang, {...precision, useGrouping}).format(quantity)
+  const max = item.maxAmount === undefined ? null : item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.maxAmount * target / base : item.maxAmount
+  const range = max === null ? number : number + '–' + new Intl.NumberFormat(lang, {...precision, useGrouping}).format(max)
+  const measured = [range, item.unit[lang]].filter(Boolean).join(' ')
+  const secondary = item.secondary
+  const factor = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? target / base : 1
+  const extra = secondary ? [secondary.prefix[lang],
+    new Intl.NumberFormat(lang, {...precision, useGrouping}).format(secondary.amount * factor),
+    secondary.maxAmount !== undefined ? '–' + new Intl.NumberFormat(lang, {...precision, useGrouping}).format(secondary.maxAmount * factor) : '',
+    ' ' + secondary.unit[lang] + secondary.suffix[lang]].join('') : ''
+  const qualified = [measured, extra, item.quantityNote?.[lang] ? '(' + item.quantityNote[lang] + ')' : ''].filter(Boolean).join(' ')
+  if (item.eggCount === undefined || base === null || target === null) return qualified
   const count = item.scalable ? item.eggCount * target / base : item.eggCount
-  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return measured
+  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return qualified
   const whole = item.eggKind === 'whole'
   const label = lang === 'it' ? (whole ? (count === 1 ? 'uovo' : 'uova') : (count === 1 ? 'tuorlo' : 'tuorli'))
     : (whole ? (count === 1 ? 'egg' : 'eggs') : (count === 1 ? 'egg yolk' : 'egg yolks'))
-  return `${measured} (${count} ${label})`
+  return `${qualified} (${count} ${label})`
 }
 
-export function scaledMoldServings(recipe: Recipe, diameter: number): number | null {
-  return recipe.moldDiameterCm && recipe.servings !== null
-    ? recipe.servings * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
+export function scaledMoldServings(recipe: RecipeMeasures, diameter: number): number | null {
+  const base = recipe.moldScaleBase ?? recipe.servings
+  return recipe.moldDiameterCm && base !== null
+    ? base * (diameter / recipe.moldDiameterCm) ** 2 : recipe.servings
 }
+
+
+export function yieldLabel(recipe: RecipeMeasures, target: number, lang: Language) {
+  const count = target.toLocaleString(lang)
+  if (recipe.multiplierBase) return '×' + target.toLocaleString(lang)
+  if (recipe.gramBatchSize) return (target * recipe.gramBatchSize).toLocaleString(lang) + ' g'
+  const batch = recipe.batchUnit
+  if (batch) return count + ' ' + (target === 1 ? batch.singular : batch.plural)[lang]
+  const unit = lang === 'it' ? (target === 1 ? 'porzione' : 'porzioni') : (target === 1 ? 'serving' : 'servings')
+  return count + ' ' + unit
+}
+
