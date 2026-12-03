@@ -6,6 +6,7 @@ export interface Ingredient {
   id: string
   name: Localized
   amount: number | null
+  maxAmount?: number
   unit: Localized
   scalable: boolean
   eggCount?: number
@@ -28,7 +29,9 @@ export function formatIngredientQuantity(item: Ingredient, base: number | null, 
     ? {maximumSignificantDigits: 3}
     : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
   const number = new Intl.NumberFormat(lang, {...precision, useGrouping}).format(quantity)
-  const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
+  const max = item.maxAmount === undefined ? null : item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.maxAmount * target / base : item.maxAmount
+  const range = max === null ? number : number + '–' + new Intl.NumberFormat(lang, {...precision, useGrouping}).format(max)
+  const measured = [range, item.unit[lang]].filter(Boolean).join(' ')
   if (item.eggCount === undefined || base === null || target === null) return measured
   const count = item.scalable ? item.eggCount * target / base : item.eggCount
   if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return measured
@@ -167,6 +170,20 @@ function singleMeasuredQuantity(original: Localized) {
   }
 }
 
+function measuredRange(original: Localized) {
+  const pattern = /^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s*[–-]\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*(\([^()0-9]*\)|,?\s*(?:circa|about|approximately|optional|facoltativ[aoie]))?\s*$/iu
+  const it = original.it.trim().match(pattern)
+  const en = original.en.trim().match(pattern)
+  if (!it || !en) return null
+  const min = Number(it[2].replace(',', '.')), max = Number(it[3].replace(',', '.'))
+  if (!(min > 0 && max > min) || min !== Number(en[2].replace(',', '.')) || max !== Number(en[3].replace(',', '.')) || it[4].toLowerCase() !== en[4].toLowerCase()) return null
+  return {
+    min, max,
+    it: {name: (it[1] + ' ' + (it[5] ?? '')).trim(),unit:it[4],separate:false},
+    en: {name: (en[1] + ' ' + (en[5] ?? '')).trim(),unit:en[4],separate:false},
+  }
+}
+
 function groups(items: Row[], canScale: boolean, revision: number, slug: string): IngredientGroup[] {
   const result: IngredientGroup[] = []
   for (const item of items) {
@@ -183,18 +200,20 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
       /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)\.?$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
     const inferred = canScale && storedAmount === null ? singleMeasuredQuantity(original) : null
+    const ranged = canScale && storedAmount === null && !inferred ? measuredRange(original) : null
     const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null && !inferred
-    const amount = storedAmount ?? inferred?.amount ?? (legacyAppleWeight ? 900 : null)
+    const amount = storedAmount ?? inferred?.amount ?? ranged?.min ?? (legacyAppleWeight ? 900 : null)
     const egg = canScale && amount === null ? eggIngredient(original) : null
-    const it = inferred?.it ?? (amount !== null && parseIngredient(original.it, amount, str(item.unit)))
-    const en = inferred?.en ?? (amount !== null && parseIngredient(original.en, amount, str(item.unit)))
-    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred) && it && en)
+    const it = inferred?.it ?? ranged?.it ?? (amount !== null && parseIngredient(original.it, amount, str(item.unit)))
+    const en = inferred?.en ?? ranged?.en ?? (amount !== null && parseIngredient(original.en, amount, str(item.unit)))
+    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred || ranged) && it && en)
     // An author's name-only fields still need their measured amount at the source yield.
     const showAmount = it && en && (scalable || (it.separate && en.separate))
     target.items.push({
       id: revision + '/' + item.ordinal,
       name: egg?.name ?? (showAmount ? pair(it.name, en.name) : original),
       amount: egg?.grams ?? (showAmount ? amount : null),
+      ...(ranged ? {maxAmount: ranged.max} : {}),
       unit: egg ? pair('g', 'g') : showAmount ? pair(it.unit, en.unit) : pair('', ''),
       scalable: egg ? true : scalable,
       ...(egg ? {eggCount: egg.count, eggKind: egg.kind} : {}),
