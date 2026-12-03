@@ -24,7 +24,7 @@ export function Ingredients({recipe, lang, bringAvailable}: {recipe: Recipe; lan
   const { portions, molds, checked } = useCookbook();
   const diameter = recipe.moldDiameterCm ? molds.get(recipe.id) ?? recipe.moldDiameterCm : null;
   const selected = diameter === null ? recipe.servings === null ? null : portions.get(recipe.id) ?? recipe.servings : scaledMoldServings(recipe, diameter);
-  const portionLabel = recipe.batchUnit?.plural[lang] ?? tr(lang, 'Porzioni', 'Servings');
+  const portionLabel = recipe.gramBatchSize ? tr(lang, 'Quantità totale', 'Total quantity') : recipe.batchUnit?.plural[lang] ?? tr(lang, 'Porzioni', 'Servings');
   return <section className="ingredients-panel">
     <h2 className="section-title">{tr(lang, 'Ingredienti', 'Ingredients')}</h2>
     {diameter !== null && selected !== null && <div className="portion-control"><span>{tr(lang, 'Diametro stampo', 'Pan diameter')}</span>
@@ -38,7 +38,7 @@ export function Ingredients({recipe, lang, bringAvailable}: {recipe: Recipe; lan
     {diameter === null && selected !== null && <div className="portion-control"><span>{portionLabel}</span>
       <div className="stepper">
         <button className="icon-button" disabled={selected <= 1} aria-label={recipe.batchUnit ? tr(lang, 'Riduci quantità', 'Decrease quantity') : tr(lang, 'Riduci porzioni', 'Decrease servings')} onClick={() => cookbook.setPortions(recipe.id, Math.ceil(selected) - 1)}><Icon name="minus"/></button>
-        <output aria-live="polite" aria-label={portionLabel}>{selected.toLocaleString(lang)}</output>
+        <output aria-live="polite" aria-label={portionLabel}>{recipe.gramBatchSize ? yieldLabel(recipe, selected, lang) : selected.toLocaleString(lang)}</output>
         <button className="icon-button" disabled={!Number.isSafeInteger(Math.floor(selected) + 1)} aria-label={recipe.batchUnit ? tr(lang, 'Aumenta quantità', 'Increase quantity') : tr(lang, 'Aumenta porzioni', 'Increase servings')} onClick={() => cookbook.setPortions(recipe.id, Math.floor(selected) + 1)}><Icon name="plus"/></button>
       </div></div>}
     {diameter === null && selected !== recipe.servings && <button className="text-link original-portions" onClick={() => cookbook.setPortions(recipe.id, null)}>{tr(lang, 'Ripristina dosi originali', 'Restore original servings')}</button>}
