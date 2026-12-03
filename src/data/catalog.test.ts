@@ -90,6 +90,9 @@ describe('Brace catalog', () => {
     const missing = mapPublishedRow({...source, info_raw:''})!
     expect(missing.timeLabel).toEqual({it:'Tempo non indicato', en:'Time not specified'})
     const ambiguous = {...source, recipe_ingredients:[{...source.recipe_ingredients[0], text_it:'Mele – 800–900 g',text_en:'Apples – 800–900 g'}]}
+    expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(true)
+    expect(formatIngredientQuantity(mapPublishedRow(ambiguous)!.ingredients[0].items[0],4,8,'it')).toBe('1.600–1.800 g')
+    ambiguous.recipe_ingredients[0].text_en = 'Apples – 700–900 g'
     expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
   })
   it('shows a 500 g muesli batch as grams while scaling ingredients once per 50 g step', () => {
