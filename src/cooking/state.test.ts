@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookbookStore, clock, ingredientKey, remaining, stepTimerId } from './state';
+import { moldLabel } from './RecipeDetail';
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>();
@@ -14,6 +15,12 @@ function memoryStorage(): Storage {
 }
 
 describe('cookbook preferences', () => {
+  it('does not present a pan-area multiplier as a serving count', () => {
+    expect(moldLabel(28, null, 'it')).toBe('28 cm');
+    expect(moldLabel(30, null, 'en')).toBe('30 cm');
+    expect(moldLabel(28, 8, 'it')).toBe('28 cm (circa 8 persone)');
+    expect(moldLabel(28, 8, 'en')).toBe('28 cm (about 8 people)');
+  });
   it('keeps independent edits by two tabs and survives reopening', () => {
     const storage = memoryStorage();
     const first = new CookbookStore(storage);

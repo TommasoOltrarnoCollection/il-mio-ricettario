@@ -12,7 +12,7 @@ export type RecipeCardProps = {
 
 export function RecipeCard({ recipe, lang, favorite, onToggleFavorite, headingLevel = 2 }: RecipeCardProps) {
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
-  const time = recipe.minutes == null ? '' : `${recipe.minutes} min`;
+  const time = recipe.timeLabel?.[lang] ?? (recipe.minutes == null ? '' : `${recipe.minutes} min`);
   const label = lang === 'it'
     ? (favorite ? 'Rimuovi dai preferiti' : 'Salva nei preferiti')
     : (favorite ? 'Remove from favorites' : 'Save to favorites');
