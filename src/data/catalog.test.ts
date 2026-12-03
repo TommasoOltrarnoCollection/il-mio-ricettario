@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { loadPublished, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
-import { formatIngredientQuantity, scaledMoldServings, searchRecipes } from './model'
+import { formatIngredientQuantity, scaledMoldServings, searchRecipes, yieldLabel } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
@@ -91,6 +91,16 @@ describe('Brace catalog', () => {
     expect(missing.timeLabel).toEqual({it:'Tempo non indicato', en:'Time not specified'})
     const ambiguous = {...source, recipe_ingredients:[{...source.recipe_ingredients[0], text_it:'Mele – 800–900 g',text_en:'Apples – 800–900 g'}]}
     expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
+  })
+  it('shows a 500 g muesli batch as grams while scaling ingredients once per 50 g step', () => {
+    const source = published()
+    const batch = mapPublishedRow({...source,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'})!
+    expect(batch.gramBatchSize).toBe(50)
+    expect(batch.servings).toBe(10)
+    expect(yieldLabel(batch,10,'it')).toBe('500 g')
+    expect(yieldLabel(batch,12,'en')).toBe('600 g')
+    expect(batch.ingredients[0].items[0].amount).toBe(350)
+    expect(formatIngredientQuantity(batch.ingredients[0].items[0],10,12,'it')).toBe('420 g')
   })
   it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
     const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
