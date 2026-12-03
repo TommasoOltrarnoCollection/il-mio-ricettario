@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { bringShoppingHref, readShoppingSelection } from '../../supabase/functions/_shared/bring-shopping'
 import { ingredientLine, readPublishedIngredients, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
-import { parsePublicConfig } from './config'
+import { parsePublicConfig } from '../../supabase/functions/_shared/public-config'
 import { serveShoppingRecipe } from '../../supabase/functions/bring-shopping/handler'
 import { mapPublishedRow } from './published'
 
