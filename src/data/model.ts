@@ -38,6 +38,8 @@ export interface RecipePhoto {
   imageCredit: Localized
 }
 export interface RecipeMeasures {
+  servings: number | null
+  moldDiameterCm?: number
   moldScaleBase?: number
   batchUnit?: {singular: Localized; plural: Localized}
   gramBatchSize?: number
