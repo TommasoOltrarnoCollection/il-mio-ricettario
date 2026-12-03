@@ -153,7 +153,9 @@ describe('Brace catalog', () => {
       recipe_photos:[{ordinal:0,object_path:'../private.jpg',provenance:'real'}]})!
     expect(recipe.servings).toBeNull()
     expect(recipe.yieldLabel.it).toBe('2–3')
-    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina – 350 g'},scalable:false,amount:null})
+    expect(recipe.multiplierBase).toBe(1)
+    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina'},scalable:true,amount:350})
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],1,2,'it')).toBe('700 g')
     expect(recipe.image).toBe('')
     expect(storagePhotoPath('/bad.jpg')).toBe(false)
     const loaves = mapPublishedRow({...published(), base_yield:2, yield_unit:'pagnotte', portions_raw:'2 pagnotte'})!
@@ -236,8 +238,9 @@ describe('Brace catalog', () => {
     expect(recipe.ingredients[0].items[0].name).toEqual({it:'Farina', en:'Flour'})
     expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'it')).toBe('525 g')
     const fixed = mapPublishedRow({...source, base_yield:null})!.ingredients[0].items[0]
-    expect(fixed.scalable).toBe(false)
+    expect(fixed.scalable).toBe(true)
     expect(formatIngredientQuantity(fixed, null, null, 'en')).toBe('350 g')
+    expect(formatIngredientQuantity(fixed, 1, 2, 'en')).toBe('700 g')
   })
   it('retains the declared count of author-entered ingredients without a unit', () => {
     const source = published()
