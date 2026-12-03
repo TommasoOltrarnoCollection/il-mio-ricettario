@@ -39,7 +39,7 @@ function totalMinutes(info: string): number | null {
 function totalTimeLabel(info: string): Localized {
   const raw = tableValue(info, /^tempo totale$/i).trim()
   if (!raw) return pair('Tempo non indicato', 'Time not specified')
-  const format = (text: string) => text.replace(/(\d+)\s*[’']/g, '$1 min').replace(/\bore?\b/gi, 'h')
+  const format = (text: string) => text.replace(/(\d+)\s*[’']/g, '$1 min').replace(/\b(?:ora|ore)\b/gi, 'h')
   const it = format(raw)
   const en = format(raw)
     .replace(/\bcirca\b/gi, 'approx.')
