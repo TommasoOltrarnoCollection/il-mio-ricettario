@@ -10,7 +10,6 @@ import { clock, ingredientKey } from './state';
 export const recipeHref = (id: string) => `#recipe/${encodeURIComponent(id)}`;
 export const kitchenHref = (id: string, step: number | string) => `#kitchen/${encodeURIComponent(id)}/${step}`;
 export const tr = (lang: Language, it: string, en: string) => lang === 'it' ? it : en;
-const servingLabel = (n: number, lang: Language) => n === 1 ? tr(lang, 'porzione', 'serving') : tr(lang, 'porzioni', 'servings');
 const estimatedPeople = (n: number, lang: Language) => `${tr(lang, 'circa', 'about')} ${Math.max(1, Math.round(n))} ${tr(lang, Math.round(n) === 1 ? 'persona' : 'persone', Math.round(n) === 1 ? 'person' : 'people')}`;
 const moldLabel = (diameter: number, servings: number, lang: Language) => `${diameter} cm (${estimatedPeople(servings, lang)})`;
 
