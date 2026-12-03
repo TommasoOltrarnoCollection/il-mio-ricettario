@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { loadPublished, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
-import { formatIngredientQuantity, scaledMoldServings, searchRecipes } from './model'
+import { formatIngredientQuantity, scaledMoldServings, searchRecipes, yieldLabel } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
@@ -72,12 +72,45 @@ describe('Brace catalog', () => {
     pending.recipe_texts[1].translation_state = 'pending'
     expect(mapPublishedRow(pending)).toBeNull()
   })
+  it('restores legacy apple grams, paired weights, ranges and estimated total time', () => {
+    const source = published()
+    source.slug = 'torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci'
+    source.info_raw = "| Tempo totale | 3 h 30'–4 h 30' |\n| Stampo | 22 cm |"
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Mele Golden o Renette – 900 g (peso intero)',text_en:'Golden Delicious or Reinette apples – 900 g (whole weight)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Scalogni – 2 (80 g)',text_en:'Shallots – 2 (80 g)',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Sale – 8–10 g',text_en:'Salt – 8–10 g',quantity:null,unit:null,scalable:false},
+    ]
+    const recipe=mapPublishedRow(source)!
+    expect(recipe.moldDiameterCm).toBe(22)
+    expect(recipe.ingredients[0].items[0]).toMatchObject({amount:900,scalable:true})
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,8,'it')).toBe('1800 g')
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[1],4,8,'it')).toBe('4 (160 g)')
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[2],4,8,'it')).toBe('16–20 g')
+    expect(recipe.timeLabel?.it).toBe('3 h 30 min–4 h 30 min')
+  })
+  it('shows muesli mass as total grams and keeps the original unmeasured recipe time explicitly estimated', () => {
+    const source=published()
+    const batch=mapPublishedRow({...source,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'})!
+    expect(batch.gramBatchSize).toBe(50)
+    expect(yieldLabel(batch,10,'it')).toBe('500 g')
+    expect(yieldLabel(batch,12,'en')).toBe('600 g')
+    const marinade=mapPublishedRow({...source,slug:'erbe-miele-rustica',base_yield:null,info_raw:''})!
+    expect(marinade.minutes).toBe(10)
+    expect(marinade.timeLabel).toEqual({it:'circa 10 min (stima)',en:'about 10 min (estimate)'})
+    expect(marinade.multiplierBase).toBe(1)
+    expect(yieldLabel(marinade,3,'it')).toBe('×3')
+    const later=mapPublishedRow({...source,base_yield:null,revision:3})!
+    expect(later.multiplierBase).toBeUndefined()
+  })
   it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
     const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
       recipe_photos:[{ordinal:0,object_path:'../private.jpg',provenance:'real'}]})!
     expect(recipe.servings).toBeNull()
     expect(recipe.yieldLabel.it).toBe('2–3')
-    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina – 350 g'},scalable:false,amount:null})
+    expect(recipe.multiplierBase).toBe(1)
+    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina'},scalable:true,amount:350})
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],1,2,'it')).toBe('700 g')
     expect(recipe.image).toBe('')
     expect(storagePhotoPath('/bad.jpg')).toBe(false)
     const loaves = mapPublishedRow({...published(), base_yield:2, yield_unit:'pagnotte', portions_raw:'2 pagnotte'})!
@@ -147,8 +180,9 @@ describe('Brace catalog', () => {
     expect(recipe.ingredients[0].items[0].name).toEqual({it:'Farina', en:'Flour'})
     expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'it')).toBe('525 g')
     const fixed = mapPublishedRow({...source, base_yield:null})!.ingredients[0].items[0]
-    expect(fixed.scalable).toBe(false)
+    expect(fixed.scalable).toBe(true)
     expect(formatIngredientQuantity(fixed, null, null, 'en')).toBe('350 g')
+    expect(formatIngredientQuantity(fixed, 1, 2, 'en')).toBe('700 g')
   })
   it('retains the declared count of author-entered ingredients without a unit', () => {
     const source = published()
