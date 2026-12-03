@@ -18,6 +18,7 @@ export interface RecipeMeasures {
   moldDiameterCm?: number
   moldScaleBase?: number
   batchUnit?: {singular: Localized; plural: Localized}
+  gramBatchSize?: number
 }
 
 export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language, useGrouping?: boolean): string {
@@ -221,6 +222,7 @@ export function readPublishedIngredients(input: unknown) {
   const base = numberValue(row.base_yield)
   const unit = str(row.yield_unit)
   const batchUnit = batchUnits.get(unit.trim().toLowerCase())
+  const gramBatchSize = /^da (\d+) g$/i.exec(unit.trim())?.[1]
   const numericYield = /^(?:porzion[ei]|person[ae]|servings?|portions?)?$/i.test(unit.trim())
   const servings = base !== null && base > 0 && (numericYield || batchUnit) ? base : null
   const diameter = moldDiameter(str(row.info_raw), it)
@@ -228,6 +230,7 @@ export function readPublishedIngredients(input: unknown) {
   const measures: RecipeMeasures = {
     servings,
     ...(batchUnit ? {batchUnit} : {}),
+    ...(gramBatchSize ? {gramBatchSize: Number(gramBatchSize)} : {}),
     ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
   }
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
@@ -256,6 +259,7 @@ export function ingredientLine(item: Ingredient, recipe: RecipeMeasures, target:
 
 export function yieldLabel(recipe: RecipeMeasures, target: number, lang: Language) {
   const count = target.toLocaleString(lang)
+  if (recipe.gramBatchSize) return (target * recipe.gramBatchSize).toLocaleString(lang) + ' g'
   const batch = recipe.batchUnit
   if (batch) return count + ' ' + (target === 1 ? batch.singular : batch.plural)[lang]
   const unit = lang === 'it' ? (target === 1 ? 'porzione' : 'porzioni') : (target === 1 ? 'serving' : 'servings')
