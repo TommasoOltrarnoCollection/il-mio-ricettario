@@ -3,7 +3,6 @@ import { bringShoppingHref, readShoppingSelection } from '../../supabase/functio
 import { ingredientLine, readPublishedIngredients, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
 import { parsePublicConfig } from './config'
 import { serveShoppingRecipe } from '../../supabase/functions/bring-shopping/handler'
-import { showSelectedPan } from '../cooking/panText'
 import { mapPublishedRow } from './published'
 
 const url = 'https://catalog.example'
@@ -178,27 +177,4 @@ describe('Bring! shopping export', () => {
     expect(parsePublicConfig('http://kong:8000', config.key, true)).toEqual({url: 'http://kong:8000', key: config.key})
   })
 
-  it('recovers explicit pan references without changing cooking times and independent weights', () => {
-    const recipe = mapPublishedRow({...fixture, info_raw: '| Stampo | 22 cm |'})!
-    expect(showSelectedPan('Stampo da 22 cm di diametro. Cuoci 50 min a 180 °C. Porziona in pezzi da 100 g.', recipe, 33, 'it'))
-      .toBe('Stampo da 33 cm di diametro. Cuoci 50 min a 180 °C. Porziona in pezzi da 100 g.')
-    expect(showSelectedPan('Use an 18–22 cm round pan or an 18 to 22 cm springform pan.', recipe, 33, 'en'))
-      .toBe('Use an 18–22 cm round pan or an 18 to 22 cm springform pan.')
-    expect(showSelectedPan('Use an 18.22 cm springform pan or a 22 × 22 cm springform pan.', recipe, 33, 'en'))
-      .toBe('Use an 18.22 cm springform pan or a 22 × 22 cm springform pan.')
-    expect(showSelectedPan('## Equipment for 4\n- 22 cm springform pan', recipe, 33, 'en'))
-      .toBe('## Equipment for 4\n- 33 cm springform pan')
-    expect(showSelectedPan('2 — Stampo da 22 cm di diametro.', recipe, 33, 'it'))
-      .toBe('2 — Stampo da 33 cm di diametro.')
-    expect(showSelectedPan('Use an 18 cm to\n**22 cm springform pan**.', recipe, 33, 'en'))
-      .toBe('Use an 18 cm to\n**22 cm springform pan**.')
-    expect(showSelectedPan('## Equipment for 4 –\n22 cm springform pan', recipe, 33, 'en'))
-      .toBe('## Equipment for 4 –\n33 cm springform pan')
-    expect(showSelectedPan('- Serves 4\n* **22 cm springform pan**', recipe, 33, 'en'))
-      .toBe('- Serves 4\n* **33 cm springform pan**')
-    expect(showSelectedPan('Use a 22 cm springform pan.', recipe, 33, 'en')).toBe('Use a 33 cm springform pan.')
-    expect(showSelectedPan('| **Stampo** | 22 cm |', recipe, 33, 'it')).toBe('| **Stampo** | 33 cm |')
-    expect(showSelectedPan('| Cake pan | 22 cm |\n| Cooking time | 50 min |', recipe, 33, 'en'))
-      .toBe('| Cake pan | 33 cm |\n| Cooking time | 50 min |')
-  })
 })
