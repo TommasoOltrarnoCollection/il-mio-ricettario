@@ -70,7 +70,9 @@ function readSections(text: Row, ingredientLines: Set<string>) {
 function parseIngredient(text: string, amount: number, storedUnit: string) {
   // Native authoring may provide a simple name alongside the numeric quantity/unit.
   // Structured imports carry the full original line, including any qualifications.
-  if (text.trim() && !/[0-9–—~±]|\s-\s|\b(?:circa|about|approx(?:imately)?|quanto basta|to taste)\b|q\.b\./i.test(text)) {
+  const nameWithoutGrades = text.replace(/\b00\b|\b\d+(?:[.,]\d+)?\s*%/gu, '')
+  const hasAmount = /[0-9–—~±]|\s-\s|\b(?:circa|about|approx(?:imately)?|quanto basta|to taste)\b|q\.b\./iu
+  if (text.trim() && !hasAmount.test(nameWithoutGrades)) {
     return {name: text, unit: storedUnit, separate: true}
   }
   const match = text.match(/^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s+([^\s,;]+)(.*)$/u)
