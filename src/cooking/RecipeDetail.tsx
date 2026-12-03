@@ -6,6 +6,7 @@ import { SourceText } from '../data/SourceText';
 import { Icon, RecipeCard } from '../design';
 import { cookbook, useCookbook } from './hooks';
 import { clock, ingredientKey } from './state';
+import { ShoppingActions } from './ShoppingActions';
 
 export const recipeHref = (id: string) => `#recipe/${encodeURIComponent(id)}`;
 export const kitchenHref = (id: string, step: number | string) => `#kitchen/${encodeURIComponent(id)}/${step}`;
@@ -50,6 +51,7 @@ export function Ingredients({recipe, lang}: {recipe: Recipe; lang: Language}) {
     </div>)}
     {recipe.ingredients.some(group => group.items.some(item => item.eggCount !== undefined)) && <p className="muted">{tr(lang, 'Peso indicativo senza guscio: 1 uovo = 50 g; 1 tuorlo = 17 g. Pesa le uova per precisione.', 'Approximate edible weight: 1 egg = 50 g; 1 yolk = 17 g. Weigh eggs for accuracy.')}</p>}
     {recipe.ingredientNotes?.[lang] && <SourceText text={recipe.ingredientNotes[lang]}/>}
+    {recipe.ingredients.length > 0 && <ShoppingActions recipe={recipe} lang={lang} target={selected} diameter={diameter} bringAvailable={import.meta.env.VITE_BRING_IMPORT_VERIFIED === '1'}/>}
   </section>;
 }
 
