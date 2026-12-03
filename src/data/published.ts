@@ -36,6 +36,20 @@ function totalMinutes(info: string): number | null {
   return Number(match[1] || 0) * 60 + Number(match[2] || 0)
 }
 
+function totalTimeLabel(info: string): Localized {
+  const raw = tableValue(info, /^tempo totale$/i).trim()
+  if (!raw) return pair('Tempo non indicato', 'Time not specified')
+  const format = (text: string) => text.replace(/(\d+)\s*[’']/g, '$1 min').replace(/\b(?:ora|ore)\b/gi, 'h')
+  const it = format(raw)
+  const en = format(raw)
+    .replace(/\bcirca\b/gi, 'approx.')
+    .replace(/\bcompreso il riposo\b/gi, 'including resting')
+    .replace(/\bescluso ammollo\b/gi, 'excluding soaking')
+    .replace(/\bmarinatura\b/gi, 'marinating')
+    .replace(/\s+e\s+/gi, ' and ')
+  return pair(it, en)
+}
+
 function readNutrition(raw: Localized): Nutrition | null {
   if (!raw.it && !raw.en) return null
   const result: Nutrition = {raw}
@@ -85,7 +99,7 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   return {
     id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), ...measures, yieldLabel: yieldLabels,
-    minutes: totalMinutes(str(row.info_raw) || italian.notes), level, revision,
+    minutes: totalMinutes(str(row.info_raw) || italian.notes), timeLabel: totalTimeLabel(str(row.info_raw) || italian.notes), level, revision,
     ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
     additionalPhotos: photos,
     ingredients: source.ingredients,

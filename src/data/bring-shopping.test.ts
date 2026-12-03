@@ -86,6 +86,16 @@ describe('Bring! shopping export', () => {
     expect((await exportRecipe(source)).response.status).toBe(404)
   })
 
+  it('exports a selected batch multiplier for historical no-yield marinade without claiming servings', async () => {
+    const marinade = {...fixture,revision:2,base_yield:null,yield_unit:'',portions_raw:'',
+      recipe_ingredients:[{ordinal:0,text_it:'Miele – 2 cucchiai',text_en:'Honey – 2 tablespoons',
+        group_it:'',group_en:'',quantity:2,unit:'cucchiai',scalable:false}]}
+    const {response,html} = await exportRecipe(marinade,'lang=it&revision=2&servings=3')
+    expect(response.status).toBe(200)
+    expect(html).toContain('itemprop="recipeYield">×3</span>')
+    expect(html).toContain('itemprop="recipeIngredient">6 cucchiai Miele</span>')
+    expect((await exportRecipe({...marinade,revision:3},'lang=it&revision=3&servings=3')).response.status).toBe(404)
+  })
   it('retains the original textual yield and unscaled quantity if no numeric selection exists', async () => {
     const {html} = await exportRecipe({...fixture, base_yield: null, portions_raw: '2–3'}, 'lang=it&revision=3')
     expect(html).toContain('itemprop="recipeYield">2–3</span>')

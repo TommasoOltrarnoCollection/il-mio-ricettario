@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { loadPublished, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
-import { formatIngredientQuantity, scaledMoldServings, searchRecipes } from './model'
+import { formatIngredientQuantity, scaledMoldServings, searchRecipes, yieldLabel } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
@@ -72,12 +72,90 @@ describe('Brace catalog', () => {
     pending.recipe_texts[1].translation_state = 'pending'
     expect(mapPublishedRow(pending)).toBeNull()
   })
+  it('recovers measured legacy weights and shows variable total times without inventing missing values', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'Per la torta',group_en:'For the cake',text_it:'Mele Golden o Renette – 900 g (peso intero)',text_en:'Golden apples — 900 g (whole weight)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'Per la torta',group_en:'For the cake',text_it:'Sale – q.b.',text_en:'Salt — to taste',quantity:null,unit:null,scalable:false},
+    ]
+    source.info_raw = "| Tempo totale | 3 h 30'–4 h 30' |"
+    const recipe = mapPublishedRow(source)!
+    const apples = recipe.ingredients[0].items[0]
+    expect(apples.name.it).toBe('Mele Golden o Renette (peso intero)')
+    expect(apples.scalable).toBe(true)
+    expect(formatIngredientQuantity(apples,4,8,'it')).toBe('1800 g')
+    expect(recipe.ingredients[0].items[1]).toMatchObject({amount:null,scalable:false})
+    expect(recipe.timeLabel?.it).toBe('3 h 30 min–4 h 30 min')
+    expect(recipe.minutes).toBeNull()
+    const missing = mapPublishedRow({...source, info_raw:''})!
+    expect(missing.timeLabel).toEqual({it:'Tempo non indicato', en:'Time not specified'})
+    const ambiguous = {...source, recipe_ingredients:[{...source.recipe_ingredients[0], text_it:'Mele – 800–900 g',text_en:'Apples – 800–900 g'}]}
+    expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(true)
+    expect(formatIngredientQuantity(mapPublishedRow(ambiguous)!.ingredients[0].items[0],4,8,'it')).toBe('1600–1800 g')
+    ambiguous.recipe_ingredients[0].text_en = 'Apples – 700–900 g'
+    expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
+  })
+  it('scales bilingual legacy piece counts, secondary weights, source notes, and ranges without touching q.b.', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Scalogni – 2 (80 g)',text_en:'Shallots – 2 (80 g)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Castagne fresche con buccia – 400 g (circa 250 g pulite)',text_en:'Fresh chestnuts in their shells – 400 g (about 250 g peeled)',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Brodo di carne – 300 ml circa',text_en:'Meat stock – approximately 300 ml',quantity:null,unit:null,scalable:false},
+      {ordinal:3,group_it:'',group_en:'',text_it:'Lime – 1',text_en:'Lime – 1',quantity:null,unit:null,scalable:false},
+      {ordinal:4,group_it:'',group_en:'',text_it:'Timo fresco – 2–3 rametti',text_en:'Fresh thyme – 2–3 sprigs',quantity:null,unit:null,scalable:false},
+      {ordinal:5,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
+      {ordinal:6,group_it:'',group_en:'',text_it:'Uova – 2',text_en:'Eggs – 2',quantity:null,unit:null,scalable:false},
+      {ordinal:7,group_it:'',group_en:'',text_it:'Farina – q.b. (circa 20 g)',text_en:'Flour – as needed (approximately 20 g)',quantity:null,unit:null,scalable:false},
+    ]
+    const items = mapPublishedRow(source)!.ingredients[0].items
+    expect(formatIngredientQuantity(items[0],4,8,'it')).toBe('4 (160 g)')
+    expect(formatIngredientQuantity(items[1],4,8,'it')).toBe('800 g (circa 500 g pulite)')
+    expect(formatIngredientQuantity(items[2],4,8,'en')).toBe('600 ml (approximately)')
+    expect(formatIngredientQuantity(items[3],4,8,'it')).toBe('2')
+    expect(formatIngredientQuantity(items[4],4,8,'it')).toBe('4–6 rametti')
+    expect(items[5]).toMatchObject({scalable:false,amount:null,name:{it:'Sale – q.b.'}})
+    expect(formatIngredientQuantity(items[6],4,8,'it')).toBe('200 g (4 uova)')
+    expect(formatIngredientQuantity(items[7],4,8,'it')).toBe('40 g (q.b., circa)')
+    const corrected = {...source, revision:3}
+    const later = mapPublishedRow(corrected)!.ingredients[0].items
+    expect(later[0].scalable).toBe(false)
+    expect(later[1].amount).toBeNull()
+  })
+  it('makes no-yield historical marinades scalable only by an explicit batch multiplier', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Miele – 2 cucchiai',text_en:'Honey – 2 tablespoons',quantity:'2',unit:'cucchiai',scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Aglio – 1 spicchio',text_en:'Garlic – 1 clove',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
+    ]
+    const original = mapPublishedRow({...source,base_yield:null,yield_unit:'',portions_raw:''})!
+    expect(original.servings).toBeNull()
+    expect(original.multiplierBase).toBe(1)
+    expect(yieldLabel(original,3,'it')).toBe('×3')
+    expect(formatIngredientQuantity(original.ingredients[0].items[0],1,3,'it')).toBe('6 cucchiai')
+    expect(formatIngredientQuantity(original.ingredients[0].items[1],1,3,'en')).toBe('3 clove')
+    expect(original.ingredients[0].items[2].scalable).toBe(false)
+    const later = mapPublishedRow({...source,base_yield:null,revision:3})!
+    expect(later.multiplierBase).toBeUndefined()
+  })
+  it('shows a 500 g muesli batch as grams while scaling ingredients once per 50 g step', () => {
+    const source = published()
+    const batch = mapPublishedRow({...source,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'})!
+    expect(batch.gramBatchSize).toBe(50)
+    expect(batch.servings).toBe(10)
+    expect(yieldLabel(batch,10,'it')).toBe('500 g')
+    expect(yieldLabel(batch,12,'en')).toBe('600 g')
+    expect(batch.ingredients[0].items[0].amount).toBe(350)
+    expect(formatIngredientQuantity(batch.ingredients[0].items[0],10,12,'it')).toBe('420 g')
+  })
   it('preserves ranges, non-serving yields, unscalable wording and unsafe photo paths', () => {
     const recipe = mapPublishedRow({...published(), base_yield:null, portions_raw:'2–3',
       recipe_photos:[{ordinal:0,object_path:'../private.jpg',provenance:'real'}]})!
     expect(recipe.servings).toBeNull()
     expect(recipe.yieldLabel.it).toBe('2–3')
-    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina – 350 g'},scalable:false,amount:null})
+    expect(recipe.multiplierBase).toBe(1)
+    expect(recipe.ingredients[0].items[0]).toMatchObject({name:{it:'Farina'},scalable:true,amount:350})
+    expect(formatIngredientQuantity(recipe.ingredients[0].items[0],1,2,'it')).toBe('700 g')
     expect(recipe.image).toBe('')
     expect(storagePhotoPath('/bad.jpg')).toBe(false)
     const loaves = mapPublishedRow({...published(), base_yield:2, yield_unit:'pagnotte', portions_raw:'2 pagnotte'})!
@@ -160,8 +238,9 @@ describe('Brace catalog', () => {
     expect(recipe.ingredients[0].items[0].name).toEqual({it:'Farina', en:'Flour'})
     expect(formatIngredientQuantity(recipe.ingredients[0].items[0],4,6,'it')).toBe('525 g')
     const fixed = mapPublishedRow({...source, base_yield:null})!.ingredients[0].items[0]
-    expect(fixed.scalable).toBe(false)
+    expect(fixed.scalable).toBe(true)
     expect(formatIngredientQuantity(fixed, null, null, 'en')).toBe('350 g')
+    expect(formatIngredientQuantity(fixed, 1, 2, 'en')).toBe('700 g')
   })
   it('retains the declared count of author-entered ingredients without a unit', () => {
     const source = published()

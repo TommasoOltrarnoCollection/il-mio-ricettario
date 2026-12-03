@@ -6,7 +6,10 @@ export interface Ingredient {
   id: string
   name: Localized
   amount: number | null
+  maxAmount?: number
   unit: Localized
+  quantityNote?: Localized
+  secondary?: { amount: number; maxAmount?: number; unit: Localized; prefix: Localized; suffix: Localized }
   scalable: boolean
   eggCount?: number
   eggKind?: 'whole' | 'yolk'
@@ -18,6 +21,8 @@ export interface RecipeMeasures {
   moldDiameterCm?: number
   moldScaleBase?: number
   batchUnit?: {singular: Localized; plural: Localized}
+  gramBatchSize?: number
+  multiplierBase?: number
 }
 
 export function formatIngredientQuantity(item: Ingredient, base: number | null, target: number | null, lang: Language, useGrouping?: boolean): string {
@@ -27,14 +32,23 @@ export function formatIngredientQuantity(item: Ingredient, base: number | null, 
     ? {maximumSignificantDigits: 3}
     : {maximumFractionDigits: item.eggCount !== undefined ? 1 : target !== null && !Number.isInteger(target) ? 2 : 4}
   const number = new Intl.NumberFormat(lang, {...precision, useGrouping}).format(quantity)
-  const measured = [number, item.unit[lang]].filter(Boolean).join(' ')
-  if (item.eggCount === undefined || base === null || target === null) return measured
+  const max = item.maxAmount === undefined ? null : item.scalable && base !== null && base > 0 && target !== null && target > 0 ? item.maxAmount * target / base : item.maxAmount
+  const range = max === null ? number : number + '–' + new Intl.NumberFormat(lang, {...precision, useGrouping}).format(max)
+  const measured = [range, item.unit[lang]].filter(Boolean).join(' ')
+  const secondary = item.secondary
+  const factor = item.scalable && base !== null && base > 0 && target !== null && target > 0 ? target / base : 1
+  const extra = secondary ? [secondary.prefix[lang],
+    new Intl.NumberFormat(lang, {...precision, useGrouping}).format(secondary.amount * factor),
+    secondary.maxAmount !== undefined ? '–' + new Intl.NumberFormat(lang, {...precision, useGrouping}).format(secondary.maxAmount * factor) : '',
+    ' ' + secondary.unit[lang] + secondary.suffix[lang]].join('') : ''
+  const qualified = [measured, extra, item.quantityNote?.[lang] ? '(' + item.quantityNote[lang] + ')' : ''].filter(Boolean).join(' ')
+  if (item.eggCount === undefined || base === null || target === null) return qualified
   const count = item.scalable ? item.eggCount * target / base : item.eggCount
-  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return measured
+  if (!Number.isSafeInteger(Math.round(count)) || Math.abs(count - Math.round(count)) > 1e-9) return qualified
   const whole = item.eggKind === 'whole'
   const label = lang === 'it' ? (whole ? (count === 1 ? 'uovo' : 'uova') : (count === 1 ? 'tuorlo' : 'tuorli'))
     : (whole ? (count === 1 ? 'egg' : 'eggs') : (count === 1 ? 'egg yolk' : 'egg yolks'))
-  return `${measured} (${count} ${label})`
+  return `${qualified} (${count} ${label})`
 }
 
 export function scaledMoldServings(recipe: RecipeMeasures, diameter: number): number | null {
@@ -150,7 +164,124 @@ function eggIngredient(original: Localized) {
     name: pair(whole ? 'Uova' : 'Tuorli', whole ? 'Eggs' : 'Egg yolks'), grams: count * (whole ? 50 : 17)}
 }
 
-function groups(items: Row[], canScale: boolean, revision: number, slug: string): IngredientGroup[] {
+// Recover a single unambiguous measured quantity left embedded in a legacy source line.
+// Keep the original bilingual qualifiers; never guess q.b., ranges, or multiple measures.
+function singleMeasuredQuantity(original: Localized) {
+  const pattern = /^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*(\([^()0-9]*\)|,?\s*(?:circa|about|approximately|facoltativ[aoie]|optional))?\s*$/iu
+  const it = original.it.trim().match(pattern)
+  const en = original.en.trim().match(pattern)
+  if (!it || !en) return null
+  const amount = Number(it[2].replace(',', '.'))
+  if (!Number.isFinite(amount) || amount <= 0 || amount !== Number(en[2].replace(',', '.')) || it[3].toLowerCase() !== en[3].toLowerCase()) return null
+  return {
+    amount,
+    it: {name: (it[1] + ' ' + (it[4] ?? '')).trim(), unit: it[3], separate: false},
+    en: {name: (en[1] + ' ' + (en[4] ?? '')).trim(), unit: en[3], separate: false},
+  }
+}
+
+function measuredRange(original: Localized) {
+  const pattern = /^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s*[–-]\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*(\([^()0-9]*\)|,?\s*(?:circa|about|approximately|optional|facoltativ[aoie]))?\s*$/iu
+  const it = original.it.trim().match(pattern)
+  const en = original.en.trim().match(pattern)
+  if (!it || !en) return null
+  const min = Number(it[2].replace(',', '.')), max = Number(it[3].replace(',', '.'))
+  if (!(min > 0 && max > min) || min !== Number(en[2].replace(',', '.')) || max !== Number(en[3].replace(',', '.')) || it[4].toLowerCase() !== en[4].toLowerCase()) return null
+  return {
+    min, max,
+    it: {name: (it[1] + ' ' + (it[5] ?? '')).trim(),unit:it[4],separate:false},
+    en: {name: (en[1] + ' ' + (en[5] ?? '')).trim(),unit:en[4],separate:false},
+  }
+}
+
+// Conservative recovery only for the original bilingual import. New editorial
+// revisions may intentionally leave quantities unstructured.
+interface LegacyAmount {
+  amount: number
+  maxAmount?: number
+  it: {name: string; unit: string; separate: false}
+  en: {name: string; unit: string; separate: false}
+  quantityNote?: Localized
+  secondary?: Ingredient['secondary']
+}
+function legacyNumber(value: string) {
+  const special: Record<string, number> = {'¼':0.25, '½':0.5, '¾':0.75}
+  if (value in special) return special[value]
+  if (/^\d+\/\d+$/.test(value)) {
+    const [numerator, denominator] = value.split('/').map(Number)
+    return denominator > 0 ? numerator / denominator : NaN
+  }
+  return Number(value.replace(',', '.'))
+}
+function bilingualLegacy(original: Localized): LegacyAmount | null {
+  const it = original.it.trim().match(/^(.+?)\s+[–—-]\s+(.+)$/u)
+  const en = original.en.trim().match(/^(.+?)\s+[–—-]\s+(.+)$/u)
+  if (!it || !en) return null
+  const itRaw = it[2].trim(), enRaw = en[2].trim()
+  const measured = /^\s*(?:(circa|about|approximately)\s+)?(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(g|kg|ml|l)\b(.*)$/iu
+  const im = itRaw.match(measured), em = enRaw.match(measured)
+  if (im && em) {
+    const low=legacyNumber(im[2]), high=im[3]?legacyNumber(im[3]):undefined
+    if (!(low>0) || low!==legacyNumber(em[2]) || high!==(em[3]?legacyNumber(em[3]):undefined)
+      || (high!==undefined && high<=low) || im[4].toLowerCase()!==em[4].toLowerCase()) return null
+    const extra = /^\s*\(\s*(?:(circa|about|approximately)\s+)?(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*([^()]*)\)\s*$/iu
+    const ie=im[5].match(extra), ee=em[5].match(extra)
+    if (Boolean(ie)!==Boolean(ee)) return null
+    if ((ie && ee && (legacyNumber(ie[2])!==legacyNumber(ee[2]) || ie[3].toLowerCase()!==ee[3].toLowerCase()))
+      || (!ie && /[0-9]/.test(im[5]+em[5]))) return null
+    const secondary = ie && ee ? {
+      amount:legacyNumber(ie[2]), unit:pair(ie[3],ee[3]),
+      prefix:pair('('+(ie[1]?ie[1]+' ':''),'('+(ee[1]?ee[1]+' ':'')),
+      suffix:pair((ie[4].trim()?' '+ie[4].trim():'')+')',(ee[4].trim()?' '+ee[4].trim():'')+')'),
+    } : undefined
+    const notes=secondary?undefined:pair([im[1],im[5].trim()].filter(Boolean).join(' '),[em[1],em[5].trim()].filter(Boolean).join(' '))
+    return {amount:low, ...(high!==undefined?{maxAmount:high}:{}),
+      it:{name:it[1].trim(),unit:im[4],separate:false},
+      en:{name:en[1].trim(),unit:em[4],separate:false},
+      ...(secondary?{secondary}:{}), ...(notes?.it || notes?.en?{quantityNote:notes}:{})}
+  }
+  // Whole items with an optional secondary weight, such as 2 shallots (80 g).
+  const counted = /^\s*(\d+(?:[.,]\d+)?)\s*(.*?)\s*\(\s*(?:(circa|about|approximately)\s+)?(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(g|kg|ml|l)\s*([^()]*)\)\s*$/iu
+  const ic=itRaw.match(counted), ec=enRaw.match(counted)
+  if (ic && ec) {
+    const count=legacyNumber(ic[1]), low=legacyNumber(ic[4]), high=ic[5]?legacyNumber(ic[5]):undefined
+    if (!(count>0 && low>0) || count!==legacyNumber(ec[1]) || low!==legacyNumber(ec[4])
+      || high!==(ec[5]?legacyNumber(ec[5]):undefined) ||
+      (high!==undefined && high<=low) || ic[6].toLowerCase()!==ec[6].toLowerCase()) return null
+    return {amount:count,
+      it:{name:it[1].trim(),unit:ic[2].trim(),separate:false},
+      en:{name:en[1].trim(),unit:ec[2].trim(),separate:false},
+      secondary:{
+        amount:low, ...(high!==undefined?{maxAmount:high}:{}), unit:pair(ic[6],ec[6]),
+        prefix:pair('('+(ic[3]?ic[3]+' ':''),'('+(ec[3]?ec[3]+' ':'')),
+        suffix:pair((ic[7].trim()?' '+ic[7].trim():'')+')',(ec[7].trim()?' '+ec[7].trim():'')+')'),
+      }}
+  }
+  // "As needed (about 20 g)" carries an explicit approximate baseline;
+  // scale that estimate but retain the q.b. instruction and uncertainty.
+  const estimated = /^(q\.b\.|quanto basta|as needed|to taste)\s*\(\s*(circa|about|approximately)\s+(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\)$/iu
+  const ie=itRaw.match(estimated), ee=enRaw.match(estimated)
+  if (ie && ee && legacyNumber(ie[3]) > 0 && legacyNumber(ie[3]) === legacyNumber(ee[3])
+    && ie[4].toLowerCase()===ee[4].toLowerCase()) {
+    return {amount:legacyNumber(ie[3]),
+      it:{name:it[1].trim(),unit:ie[4],separate:false},
+      en:{name:en[1].trim(),unit:ee[4],separate:false},
+      quantityNote:pair(ie[1]+', '+ie[2],ee[1]+', '+ee[2])}
+  }
+  // Counts, fractions and ranges with original bilingual unit wording. Never
+  // reinterpret q.b., "to taste", or a conflicting translated quantity.
+  const countedUnits = /^(\d+(?:[.,]\d+)?|\d+\/\d+|[¼½¾])(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(.*)$/u
+  const il=itRaw.match(countedUnits), el=enRaw.match(countedUnits)
+  if (!il || !el) return null
+  const low=legacyNumber(il[1]), high=il[2]?legacyNumber(il[2]):undefined
+  if (!(low>0) || low!==legacyNumber(el[1]) || high!==(el[2]?legacyNumber(el[2]):undefined)
+    || (high!==undefined && high<=low) || /[0-9]/.test(il[3]+el[3])) return null
+  return {amount:low,...(high!==undefined?{maxAmount:high}:{}),
+    it:{name:it[1].trim(),unit:il[3].trim(),separate:false},
+    en:{name:en[1].trim(),unit:el[3].trim(),separate:false}}
+}
+
+function groups(items: Row[], canScale: boolean, revision: number, slug: string, multiplier = false): IngredientGroup[] {
   const result: IngredientGroup[] = []
   for (const item of items) {
     const group = pair(str(item.group_it), str(item.group_en))
@@ -165,18 +296,25 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
       /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)\.?$/iu.test(original.it.trim()) &&
       /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)\.?$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
-    const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null
-    const amount = legacyAppleWeight ? 900 : storedAmount
-    const egg = canScale && amount === null ? eggIngredient(original) : null
-    const it = amount !== null && parseIngredient(original.it, amount, str(item.unit))
-    const en = amount !== null && parseIngredient(original.en, amount, str(item.unit))
-    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight) && it && en)
+    const inferred = canScale && revision <= 2 && storedAmount === null ? singleMeasuredQuantity(original) : null
+    const ranged = canScale && revision <= 2 && storedAmount === null && !inferred ? measuredRange(original) : null
+    const egg = canScale && storedAmount === null ? eggIngredient(original) : null
+    const legacy = canScale && revision <= 2 && storedAmount === null && !inferred && !ranged && !egg ? bilingualLegacy(original) : null
+    const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null && !inferred && !legacy
+    const amount = storedAmount ?? inferred?.amount ?? ranged?.min ?? legacy?.amount ?? (legacyAppleWeight ? 900 : null)
+    const it = inferred?.it ?? ranged?.it ?? legacy?.it ?? (amount !== null && parseIngredient(original.it, amount, str(item.unit)))
+    const en = inferred?.en ?? ranged?.en ?? legacy?.en ?? (amount !== null && parseIngredient(original.en, amount, str(item.unit)))
+    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred || ranged || legacy || (multiplier && storedAmount !== null)) && it && en)
     // An author's name-only fields still need their measured amount at the source yield.
     const showAmount = it && en && (scalable || (it.separate && en.separate))
     target.items.push({
       id: revision + '/' + item.ordinal,
       name: egg?.name ?? (showAmount ? pair(it.name, en.name) : original),
       amount: egg?.grams ?? (showAmount ? amount : null),
+      ...(ranged ? {maxAmount: ranged.max} : {}),
+      ...(legacy?.maxAmount !== undefined ? {maxAmount: legacy.maxAmount} : {}),
+      ...(legacy?.quantityNote ? {quantityNote: legacy.quantityNote} : {}),
+      ...(legacy?.secondary ? {secondary: legacy.secondary} : {}),
       unit: egg ? pair('g', 'g') : showAmount ? pair(it.unit, en.unit) : pair('', ''),
       scalable: egg ? true : scalable,
       ...(egg ? {eggCount: egg.count, eggKind: egg.kind} : {}),
@@ -204,13 +342,17 @@ export function readPublishedIngredients(input: unknown) {
   const base = numberValue(row.base_yield)
   const unit = str(row.yield_unit)
   const batchUnit = batchUnits.get(unit.trim().toLowerCase())
+  const gramBatchSize = /^da (\d+) g$/i.exec(unit.trim())?.[1]
   const numericYield = /^(?:porzion[ei]|person[ae]|servings?|portions?)?$/i.test(unit.trim())
   const servings = base !== null && base > 0 && (numericYield || batchUnit) ? base : null
   const diameter = moldDiameter(str(row.info_raw), it)
   const scaleBase = servings ?? (diameter && base === diameter && /^cm$/i.test(unit.trim()) ? 1 : null)
+  const multiplierBase = scaleBase === null && base === null && revision <= 2 ? 1 : undefined
   const measures: RecipeMeasures = {
     servings,
     ...(batchUnit ? {batchUnit} : {}),
+    ...(gramBatchSize ? {gramBatchSize: Number(gramBatchSize)} : {}),
+    ...(multiplierBase ? {multiplierBase} : {}),
     ...(scaleBase !== null && diameter ? {moldDiameterCm: diameter, moldScaleBase: scaleBase} : {}),
   }
   const sourceYield = str(row.portions_raw) || [base, unit].filter(value => value !== null && value !== '').join(' ')
@@ -229,16 +371,18 @@ export function readPublishedIngredients(input: unknown) {
   const englishYield = informationYield || dedicatedYield || tableValue(english.notes, yieldRow) ||
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   return {row, it, en, items, revision, measures, english, yieldLabels: pair(sourceYield, englishYield),
-    ingredients: groups(items, scaleBase !== null, revision, str(row.slug))}
+    ingredients: groups(items, scaleBase !== null || multiplierBase !== undefined, revision, str(row.slug), multiplierBase !== undefined)}
 }
 
 export function ingredientLine(item: Ingredient, recipe: RecipeMeasures, target: number | null, lang: Language, useGrouping?: boolean) {
-  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings, target, lang, useGrouping)
+  const amount = formatIngredientQuantity(item, recipe.moldScaleBase ?? recipe.servings ?? recipe.multiplierBase ?? null, target, lang, useGrouping)
   return [amount, item.name[lang]].filter(Boolean).join(' ')
 }
 
 export function yieldLabel(recipe: RecipeMeasures, target: number, lang: Language) {
   const count = target.toLocaleString(lang)
+  if (recipe.multiplierBase) return '×' + target.toLocaleString(lang)
+  if (recipe.gramBatchSize) return (target * recipe.gramBatchSize).toLocaleString(lang) + ' g'
   const batch = recipe.batchUnit
   if (batch) return count + ' ' + (target === 1 ? batch.singular : batch.plural)[lang]
   const unit = lang === 'it' ? (target === 1 ? 'porzione' : 'porzioni') : (target === 1 ? 'serving' : 'servings')

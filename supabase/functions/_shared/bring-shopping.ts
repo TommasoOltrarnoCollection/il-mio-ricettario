@@ -59,10 +59,10 @@ export function renderShoppingRecipe(source: Source, selection: ShoppingSelectio
   const {row, measures, yieldLabels, ingredients, it, en, revision} = source
   if (row.slug !== slug || revision !== selection.revision) return null
   if (diameter !== null && !measures.moldDiameterCm) return null
-  if (servings !== null && (measures.servings === null || measures.moldDiameterCm)) return null
+  if (servings !== null && (measures.moldDiameterCm || (measures.servings === null && !measures.multiplierBase))) return null
 
   const pan = diameter ?? measures.moldDiameterCm
-  const target = pan === undefined ? servings ?? measures.servings : scaledMoldServings(measures, pan)
+  const target = pan === undefined ? servings ?? measures.servings ?? measures.multiplierBase ?? null : scaledMoldServings(measures, pan)
   const items = ingredients.flatMap(group => group.items.map(item => ingredientLine(item, measures, target, lang, false))).filter(Boolean)
   if (!items.length) return null
   const title = str((lang === 'it' ? it : en).title)
@@ -82,6 +82,7 @@ function shoppingYield(measures: RecipeMeasures, target: number | null, pan: num
       (lang === 'it' ? 'circa ' : 'about ') + yieldLabel(measures, Math.max(1, Math.round(target)), lang) : ''
     return pan + ' cm' + people
   }
+  if (measures.multiplierBase && target !== null) return [source, yieldLabel(measures, target, lang)].filter(Boolean).join(' · ')
   if (target !== null) return yieldLabel(measures, target, lang)
   return source
 }
