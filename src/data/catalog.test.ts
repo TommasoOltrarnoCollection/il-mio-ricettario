@@ -105,6 +105,7 @@ describe('Brace catalog', () => {
       {ordinal:4,group_it:'',group_en:'',text_it:'Timo fresco – 2–3 rametti',text_en:'Fresh thyme – 2–3 sprigs',quantity:null,unit:null,scalable:false},
       {ordinal:5,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
       {ordinal:6,group_it:'',group_en:'',text_it:'Uova – 2',text_en:'Eggs – 2',quantity:null,unit:null,scalable:false},
+      {ordinal:7,group_it:'',group_en:'',text_it:'Farina – q.b. (circa 20 g)',text_en:'Flour – as needed (approximately 20 g)',quantity:null,unit:null,scalable:false},
     ]
     const items = mapPublishedRow(source)!.ingredients[0].items
     expect(formatIngredientQuantity(items[0],4,8,'it')).toBe('4 (160 g)')
@@ -114,6 +115,7 @@ describe('Brace catalog', () => {
     expect(formatIngredientQuantity(items[4],4,8,'it')).toBe('4–6 rametti')
     expect(items[5]).toMatchObject({scalable:false,amount:null,name:{it:'Sale – q.b.'}})
     expect(formatIngredientQuantity(items[6],4,8,'it')).toBe('200 g (4 uova)')
+    expect(formatIngredientQuantity(items[7],4,8,'it')).toBe('40 g (q.b., circa)')
     const corrected = {...source, revision:3}
     const later = mapPublishedRow(corrected)!.ingredients[0].items
     expect(later[0].scalable).toBe(false)
