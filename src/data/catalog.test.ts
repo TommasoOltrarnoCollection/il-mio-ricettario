@@ -83,7 +83,7 @@ describe('Brace catalog', () => {
     const apples = recipe.ingredients[0].items[0]
     expect(apples.name.it).toBe('Mele Golden o Renette (peso intero)')
     expect(apples.scalable).toBe(true)
-    expect(formatIngredientQuantity(apples,4,8,'it')).toBe('1.800 g')
+    expect(formatIngredientQuantity(apples,4,8,'it')).toBe('1800 g')
     expect(recipe.ingredients[0].items[1]).toMatchObject({amount:null,scalable:false})
     expect(recipe.timeLabel?.it).toBe('3 h 30 min–4 h 30 min')
     expect(recipe.minutes).toBeNull()
@@ -91,7 +91,7 @@ describe('Brace catalog', () => {
     expect(missing.timeLabel).toEqual({it:'Tempo non indicato', en:'Time not specified'})
     const ambiguous = {...source, recipe_ingredients:[{...source.recipe_ingredients[0], text_it:'Mele – 800–900 g',text_en:'Apples – 800–900 g'}]}
     expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(true)
-    expect(formatIngredientQuantity(mapPublishedRow(ambiguous)!.ingredients[0].items[0],4,8,'it')).toBe('1.600–1.800 g')
+    expect(formatIngredientQuantity(mapPublishedRow(ambiguous)!.ingredients[0].items[0],4,8,'it')).toBe('1600–1800 g')
     ambiguous.recipe_ingredients[0].text_en = 'Apples – 700–900 g'
     expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
   })
