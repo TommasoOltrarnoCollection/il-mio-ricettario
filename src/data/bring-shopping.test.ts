@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { bringShoppingHref, readShoppingSelection } from '../../supabase/functions/_shared/bring-shopping'
-import { ingredientLine, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
+import { ingredientLine, readPublishedIngredients, yieldLabel } from '../../supabase/functions/_shared/recipe-ingredients'
 import { parsePublicConfig } from './config'
 import { serveShoppingRecipe } from '../../supabase/functions/bring-shopping/handler'
 import { showSelectedPan } from '../cooking/panText'
@@ -39,6 +39,36 @@ async function exportRecipe(row: object, query = 'lang=it&revision=3&servings=6'
 }
 
 describe('Bring! shopping export', () => {
+  it('matches the published UI quantities for legacy apples, secondary weights, ranges and q.b.', () => {
+    const source = {...fixture,revision:2,base_yield:4,recipe_ingredients:[
+      {ordinal:0,group_it:'',group_en:'',text_it:'Mele Golden o Renette – 900 g (peso intero)',text_en:'Golden Delicious or Reinette apples – 900 g (whole weight)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Scalogni – 2 (80 g)',text_en:'Shallots – 2 (80 g)',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Sale – 8–10 g',text_en:'Salt – 8–10 g',quantity:null,unit:null,scalable:false},
+      {ordinal:3,group_it:'',group_en:'',text_it:'Pepe – q.b.',text_en:'Pepper – to taste',quantity:null,unit:null,scalable:false},
+    ]}
+    const frontend=mapPublishedRow(source)!
+    const backend=readPublishedIngredients(source)!
+    for (const lang of ['it','en'] as const) {
+      const shown=frontend.ingredients.flatMap(group => group.items.map(item => ingredientLine(item,frontend,8,lang,false)))
+      const sent=backend.ingredients.flatMap(group => group.items.map(item => ingredientLine(item,backend.measures,8,lang,false)))
+      expect(sent).toEqual(shown)
+      expect(sent[0]).toContain(lang === 'it' ? '1800 g' : '1800 g')
+      expect(sent[1]).toContain('160 g')
+      expect(sent[2]).toContain(lang === 'it' ? '16–20 g' : '16–20 g')
+      expect(sent[3]).toContain(lang === 'it' ? 'q.b.' : 'to taste')
+    }
+  })
+  it('matches the muesli total weight and its ingredient amounts at 500 g and 600 g', () => {
+    const source={...fixture,revision:2,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'}
+    const frontend=mapPublishedRow(source)!
+    const backend=readPublishedIngredients(source)!
+    expect(yieldLabel(backend.measures,10,'it')).toBe('500 g')
+    expect(yieldLabel(backend.measures,12,'it')).toBe('600 g')
+    for (const target of [10,12]) {
+      expect(backend.ingredients.flatMap(g => g.items.map(i => ingredientLine(i,backend.measures,target,'it',false))))
+        .toEqual(frontend.ingredients.flatMap(g => g.items.map(i => ingredientLine(i,frontend,target,'it',false))))
+    }
+  })
   it('passes the public URL and selected yield, with a neutral vendor multiplier', () => {
     const href = bringShoppingHref(url, {slug: fixture.slug, revision: 3, lang: 'en', servings: 6, diameter: null})!
     const link = new URL(href)
