@@ -199,8 +199,8 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
       /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)\.?$/iu.test(original.it.trim()) &&
       /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)\.?$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
-    const inferred = canScale && storedAmount === null ? singleMeasuredQuantity(original) : null
-    const ranged = canScale && storedAmount === null && !inferred ? measuredRange(original) : null
+    const inferred = canScale && revision <= 2 && storedAmount === null ? singleMeasuredQuantity(original) : null
+    const ranged = canScale && revision <= 2 && storedAmount === null && !inferred ? measuredRange(original) : null
     const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null && !inferred
     const amount = storedAmount ?? inferred?.amount ?? ranged?.min ?? (legacyAppleWeight ? 900 : null)
     const egg = canScale && amount === null ? eggIngredient(original) : null
