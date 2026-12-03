@@ -95,6 +95,30 @@ describe('Brace catalog', () => {
     ambiguous.recipe_ingredients[0].text_en = 'Apples – 700–900 g'
     expect(mapPublishedRow(ambiguous)!.ingredients[0].items[0].scalable).toBe(false)
   })
+  it('scales bilingual legacy piece counts, secondary weights, source notes, and ranges without touching q.b.', () => {
+    const source = published()
+    source.recipe_ingredients = [
+      {ordinal:0,group_it:'',group_en:'',text_it:'Scalogni – 2 (80 g)',text_en:'Shallots – 2 (80 g)',quantity:null,unit:null,scalable:false},
+      {ordinal:1,group_it:'',group_en:'',text_it:'Castagne fresche con buccia – 400 g (circa 250 g pulite)',text_en:'Fresh chestnuts in their shells – 400 g (about 250 g peeled)',quantity:null,unit:null,scalable:false},
+      {ordinal:2,group_it:'',group_en:'',text_it:'Brodo di carne – 300 ml circa',text_en:'Meat stock – approximately 300 ml',quantity:null,unit:null,scalable:false},
+      {ordinal:3,group_it:'',group_en:'',text_it:'Lime – 1',text_en:'Lime – 1',quantity:null,unit:null,scalable:false},
+      {ordinal:4,group_it:'',group_en:'',text_it:'Timo fresco – 2–3 rametti',text_en:'Fresh thyme – 2–3 sprigs',quantity:null,unit:null,scalable:false},
+      {ordinal:5,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
+      {ordinal:6,group_it:'',group_en:'',text_it:'Uova – 2',text_en:'Eggs – 2',quantity:null,unit:null,scalable:false},
+    ]
+    const items = mapPublishedRow(source)!.ingredients[0].items
+    expect(formatIngredientQuantity(items[0],4,8,'it')).toBe('4 (160 g)')
+    expect(formatIngredientQuantity(items[1],4,8,'it')).toBe('800 g (circa 500 g pulite)')
+    expect(formatIngredientQuantity(items[2],4,8,'en')).toBe('600 ml (approximately)')
+    expect(formatIngredientQuantity(items[3],4,8,'it')).toBe('2')
+    expect(formatIngredientQuantity(items[4],4,8,'it')).toBe('4–6 rametti')
+    expect(items[5]).toMatchObject({scalable:false,amount:null,name:{it:'Sale – q.b.'}})
+    expect(formatIngredientQuantity(items[6],4,8,'it')).toBe('200 g (4 uova)')
+    const corrected = {...source, revision:3}
+    const later = mapPublishedRow(corrected)!.ingredients[0].items
+    expect(later[0].scalable).toBe(false)
+    expect(later[1].amount).toBeNull()
+  })
   it('shows a 500 g muesli batch as grams while scaling ingredients once per 50 g step', () => {
     const source = published()
     const batch = mapPublishedRow({...source,base_yield:10,yield_unit:'da 50 g',portions_raw:'10 da 50 g'})!
