@@ -257,6 +257,17 @@ function bilingualLegacy(original: Localized): LegacyAmount | null {
         suffix:pair((ic[7].trim()?' '+ic[7].trim():'')+')',(ec[7].trim()?' '+ec[7].trim():'')+')'),
       }}
   }
+  // "As needed (about 20 g)" carries an explicit approximate baseline;
+  // scale that estimate but retain the q.b. instruction and uncertainty.
+  const estimated = /^(q\.b\.|quanto basta|as needed|to taste)\s*\(\s*(circa|about|approximately)\s+(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*\)$/iu
+  const ie=itRaw.match(estimated), ee=enRaw.match(estimated)
+  if (ie && ee && legacyNumber(ie[3]) > 0 && legacyNumber(ie[3]) === legacyNumber(ee[3])
+    && ie[4].toLowerCase()===ee[4].toLowerCase()) {
+    return {amount:legacyNumber(ie[3]),
+      it:{name:it[1].trim(),unit:ie[4],separate:false},
+      en:{name:en[1].trim(),unit:ee[4],separate:false},
+      quantityNote:pair(ie[1]+', '+ie[2],ee[1]+', '+ee[2])}
+  }
   // Counts, fractions and ranges with original bilingual unit wording. Never
   // reinterpret q.b., "to taste", or a conflicting translated quantity.
   const countedUnits = /^(\d+(?:[.,]\d+)?|\d+\/\d+|[¼½¾])(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(.*)$/u
