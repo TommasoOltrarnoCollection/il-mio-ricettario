@@ -150,6 +150,22 @@ function eggIngredient(original: Localized) {
     name: pair(whole ? 'Uova' : 'Tuorli', whole ? 'Eggs' : 'Egg yolks'), grams: count * (whole ? 50 : 17)}
 }
 
+// Recover a single unambiguous measured quantity left embedded in a legacy source line.
+// Keep the original bilingual qualifiers; never guess q.b., ranges, or multiple measures.
+function singleMeasuredQuantity(original: Localized) {
+  const pattern = /^(.+?)\s+[–—-]\s+(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\s*(\([^()0-9]*\)|,?\s*(?:circa|about|approximately|facoltativ[aoie]|optional))?\s*$/iu
+  const it = original.it.trim().match(pattern)
+  const en = original.en.trim().match(pattern)
+  if (!it || !en) return null
+  const amount = Number(it[2].replace(',', '.'))
+  if (!Number.isFinite(amount) || amount <= 0 || amount !== Number(en[2].replace(',', '.')) || it[3].toLowerCase() !== en[3].toLowerCase()) return null
+  return {
+    amount,
+    it: {name: (it[1] + ' ' + (it[4] ?? '')).trim(), unit: it[3], separate: false},
+    en: {name: (en[1] + ' ' + (en[4] ?? '')).trim(), unit: en[3], separate: false},
+  }
+}
+
 function groups(items: Row[], canScale: boolean, revision: number, slug: string): IngredientGroup[] {
   const result: IngredientGroup[] = []
   for (const item of items) {
@@ -165,12 +181,13 @@ function groups(items: Row[], canScale: boolean, revision: number, slug: string)
       /^Mele(?: Golden o Renette)?\s+[–—-]\s+900\s+g\s+\(peso intero\)\.?$/iu.test(original.it.trim()) &&
       /^(?:Golden Delicious or Reinette apples|Golden apples|Apples(?:,? Golden or Renette)?)\s+[–—-]\s+900\s+g\s+\(whole weight\)\.?$/iu.test(original.en.trim())
     const storedAmount = numberValue(item.quantity)
-    const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null
-    const amount = legacyAppleWeight ? 900 : storedAmount
+    const inferred = canScale && storedAmount === null ? singleMeasuredQuantity(original) : null
+    const legacyAppleWeight = appleWeight && revision <= 2 && storedAmount === null && !inferred
+    const amount = storedAmount ?? inferred?.amount ?? (legacyAppleWeight ? 900 : null)
     const egg = canScale && amount === null ? eggIngredient(original) : null
-    const it = amount !== null && parseIngredient(original.it, amount, str(item.unit))
-    const en = amount !== null && parseIngredient(original.en, amount, str(item.unit))
-    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight) && it && en)
+    const it = inferred?.it ?? (amount !== null && parseIngredient(original.it, amount, str(item.unit)))
+    const en = inferred?.en ?? (amount !== null && parseIngredient(original.en, amount, str(item.unit)))
+    const scalable = Boolean(canScale && (item.scalable === true || legacyAppleWeight || inferred) && it && en)
     // An author's name-only fields still need their measured amount at the source yield.
     const showAmount = it && en && (scalable || (it.separate && en.separate))
     target.items.push({
