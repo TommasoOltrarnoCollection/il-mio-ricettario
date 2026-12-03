@@ -122,7 +122,7 @@ describe('Brace catalog', () => {
   it('makes no-yield historical marinades scalable only by an explicit batch multiplier', () => {
     const source = published()
     source.recipe_ingredients = [
-      {ordinal:0,group_it:'',group_en:'',text_it:'Miele – 2 cucchiai',text_en:'Honey – 2 tablespoons',quantity:2,unit:'cucchiai',scalable:false},
+      {ordinal:0,group_it:'',group_en:'',text_it:'Miele – 2 cucchiai',text_en:'Honey – 2 tablespoons',quantity:'2',unit:'cucchiai',scalable:false},
       {ordinal:1,group_it:'',group_en:'',text_it:'Aglio – 1 spicchio',text_en:'Garlic – 1 clove',quantity:null,unit:null,scalable:false},
       {ordinal:2,group_it:'',group_en:'',text_it:'Sale – q.b.',text_en:'Salt – to taste',quantity:null,unit:null,scalable:false},
     ]
