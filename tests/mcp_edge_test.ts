@@ -179,3 +179,48 @@ Deno.test("Antonino sends shopping items only to the scoped Bring Connect gatewa
     }
   }
 });
+
+Deno.test("Antonino reads its Vault credential without forwarding the project key", async () => {
+  const origin = "https://safe-project.example.test";
+  const service = "sb_secret_fixture";
+  const token = "bc_api_" + "Z".repeat(43);
+  const settings = {
+    SUPABASE_URL: origin,
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: service }),
+  };
+  const old = Object.keys(settings).map((name) =>
+    [name, Deno.env.get(name)] as const
+  );
+  Object.entries(settings).forEach(([name, value]) =>
+    Deno.env.set(name, value)
+  );
+  const calls: string[] = [];
+  try {
+    const result = await callBring(
+      "bring_list_lists",
+      {},
+      async (input, init) => {
+        const request = new Request(input, init);
+        calls.push(request.url);
+        if (request.url.endsWith("/antonino_bring_credential")) {
+          equal(request.headers.get("apikey"), service);
+          equal(request.headers.get("authorization"), null);
+          return Response.json(token);
+        }
+        equal(request.headers.get("apikey"), null);
+        equal(request.headers.get("authorization"), "Bearer " + token);
+        return Response.json({ result: { lists: [{ name: "Casa" }] } });
+      },
+    );
+    deepStrictEqual(result, { lists: [{ name: "Casa" }] });
+    deepStrictEqual(calls, [
+      origin + "/rest/v1/rpc/antonino_bring_credential",
+      origin + "/functions/v1/bring-connect/api/v1",
+    ]);
+  } finally {
+    for (const [name, value] of old) {
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
+});
