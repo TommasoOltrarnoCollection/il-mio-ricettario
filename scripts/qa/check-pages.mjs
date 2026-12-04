@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-const root = new Set(['CNAME', 'assets', 'index.html', 'mcp-consent.html', 'manifest.webmanifest', 'sw.js']);
+const root = new Set(['CNAME', 'assets', 'index.html', 'mcp-consent.html', 'mcp-photo-upload.html', 'manifest.webmanifest', 'sw.js']);
 assert.deepEqual(new Set(await readdir('dist')), root);
 assert.equal(await readFile('dist/CNAME', 'utf8'), await readFile('CNAME', 'utf8'));
 
@@ -24,6 +24,11 @@ for (const entry of assets) {
   if (entry.isDirectory()) continue;
   const path = join(entry.parentPath, entry.name);
   const packaged = relative('dist', path).split(sep).join('/');
+  if (packaged.endsWith('.wasm')) {
+    assert.match(packaged, /^assets\/webp_enc(?:_simd)?-[\w-]+\.wasm$/);
+    assert.equal((await readFile(path)).subarray(0, 4).toString('hex'), '0061736d');
+    continue;
+  }
   if (/\.webp$/i.test(path)) {
     assert.ok(photos.has(packaged), `Unapproved or demonstration photo in Pages: ${packaged}`);
     assert.equal(createHash('sha256').update(await readFile(path)).digest('hex'), photos.get(packaged), `Photo bytes changed: ${packaged}`);
@@ -40,6 +45,10 @@ const consent = await readFile('dist/mcp-consent.html', 'utf8');
 assert.match(consent, /<meta name="referrer" content="no-referrer">/);
 assert.match(consent, /<template id="oauth-consent">[\s\S]*<form id="login" method="post" hidden>[\s\S]*<\/template>/);
 assert.match(consent, /Content-Security-Policy" content="base-uri 'none'; form-action 'none'; object-src 'none'"/);
+const photoUpload = await readFile('dist/mcp-photo-upload.html', 'utf8');
+assert.match(photoUpload, /<meta name="referrer" content="no-referrer">/);
+assert.match(photoUpload, /<template id="photo-upload">[\s\S]*<form id="photo-login" method="post" hidden>[\s\S]*<\/template>/);
+assert.match(photoUpload, /base-uri 'none'; form-action 'none'; object-src 'none'/);
 const worker = await readFile('dist/sw.js', 'utf8');
-assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']|mcp-consent\.html/);
+assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']|mcp-consent\.html|mcp-photo-upload\.html|\.wasm/);
 console.log('Pages package, host files and client credential boundary verified.');

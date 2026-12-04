@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://cmcsbartuhsbruzqccfx.supabase.co; img-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Carica una foto · Il Mio Ricettario</title>
+  <script type="module" src="/src/mcp-photo-upload.ts"></script>
+</head>
+<body>
+  <main>
+    <h1>Carica una foto</h1>
+    <noscript>Apri il link in Safari con JavaScript attivato.</noscript>
+    <template id="photo-upload">
+      <p id="upload-status" role="status" aria-live="polite"></p>
+      <form id="photo-login" method="post" hidden>
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Accedi al Ricettario</button>
+      </form>
+      <form id="photo-select" method="post" hidden>
+        <h2 id="recipe-title"></h2>
+        <label>Foto della ricetta <input name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif" required></label>
+        <button type="submit">Carica la foto</button>
+      </form>
+    </template>
+  </main>
+</body>
+</html>
