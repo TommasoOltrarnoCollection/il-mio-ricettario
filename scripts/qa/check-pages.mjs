@@ -38,7 +38,8 @@ for (const entry of assets) {
 assert.deepEqual(seen, new Set(photos.keys()), 'Approved photo derivatives must all be packaged');
 const consent = await readFile('dist/mcp-consent.html', 'utf8');
 assert.match(consent, /<meta name="referrer" content="no-referrer">/);
-assert.match(consent, /<form id="login" method="post" hidden>/);
+assert.match(consent, /<template id="oauth-consent">[\s\S]*<form id="login" method="post" hidden>[\s\S]*<\/template>/);
+assert.match(consent, /Content-Security-Policy" content="base-uri 'none'; form-action 'none'; object-src 'none'"/);
 const worker = await readFile('dist/sw.js', 'utf8');
 assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']|mcp-consent\.html/);
 console.log('Pages package, host files and client credential boundary verified.');
