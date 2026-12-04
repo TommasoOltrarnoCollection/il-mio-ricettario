@@ -41,4 +41,6 @@ Il [verbale F6](docs/F6-REVISIONE.md) associa i requisiti alle prove e distingue
 
 ## Connettori MCP
 
+La [guida di Antonino MCP](docs/ANTONINO-MCP.md) descrive l’endpoint unico per il Ricettario e Bring e il collegamento a Claude e ChatGPT.
+
 La [guida ai connettori MCP](docs/MCP-SUPABASE.md) descrive Ricettario MCP, Bring Connect, i permessi e il rilascio su Supabase.

@@ -1,0 +1,34 @@
+# Antonino MCP
+
+Endpoint Streamable HTTP del progetto `il-mio-ricettario`
+
+```text
+https://cmcsbartuhsbruzqccfx.supabase.co/functions/v1/antonino
+```
+
+Antonino riusa il catalogo bilingue, il bucket privato, il controllo di versione e le autorizzazioni editoriali del Ricettario. I connettori `ricettario-mcp`, `bring-connect` e l’API del gestionale conservano i propri accessi. Antonino usa due client OAuth pre-registrati e revocabili singolarmente. Antonino usa una credenziale server dedicata di Bring Connect con permessi di lettura e aggiunta limitati alle liste autorizzate.
+
+## Collegare le chat
+
+Il collegamento richiede il rilascio di `/mcp-consent.html`, OAuth 2.1 attivo nel progetto, un account Ricettario confermato e i client autorizzati descritti sotto.
+
+- **Claude**. Apri **Impostazioni → Connettori → Aggiungi connettore personalizzato**, inserisci nome e URL e in **Use your own OAuth client** indica l’ID di Claude. Collega l’account Ricettario e autorizza. Claude Free ammette un connettore personalizzato. [Guida Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+- **ChatGPT**. Da **Plugin → Aggiungi server MCP personalizzato**, usa lo stesso URL, HTTPS e OAuth con client predefinito. Il responsabile del workspace deve poter aggiungere connettori con strumenti di scrittura. Usa il redirect esatto mostrato da ChatGPT per registrare il client, poi completa il consenso e controlla i tool. [Guida ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) · [Callback OAuth](https://developers.openai.com/plugins/build/auth#redirect-url)
+
+Prova prima con «Cerca una ricetta con il limone e calcola le dosi per quattro persone». Le traduzioni vengono preparate dalla chat, senza API di traduzione a pagamento. Salva il testo con `aggiorna_traduzione` e gli ingredienti bilingui con `modifica_ricetta`. Conferma il testo inglese revisionato prima della pubblicazione. Le modifiche di una ricetta già pubblicata sono visibili al successivo aggiornamento del catalogo. Il tool `pubblica_ricetta` richiede l’ultima revisione della bozza, un UUID di richiesta e ruolo publisher.
+
+Per le foto, carica JPEG, PNG, WebP o AVIF fino a 1 MiB con `carica_foto_ricetta` e associa il percorso alla ricetta con `modifica_ricetta`. Indica la provenienza e fornisci testi alternativi IT/EN. Per sostituire o staccare una foto, aggiorna la lista; i file precedenti restano disponibili per le revisioni archiviate. Il client deve poter fornire il contenuto base64 al tool. Il caricamento diretto degli allegati di una chat non è stato collaudato.
+
+Per la spesa, `bring_compila_lista` compone le voci in una lista Bring esistente e autorizzata. Antonino può calcolare le dosi e raggruppare gli ingredienti prima dell’invio. Il tool aggiunge fino a 50 ingredienti, conserva le voci già presenti e segnala eventuali esiti da verificare. La creazione di un nuovo contenitore si esegue nell’app Bring. [Bring! — Items & Lists](https://www.getbring.com/help-center-main-categories/items-lists)
+
+## Attivazione nel progetto esistente
+
+1. Verifica il backup cifrato di database e Storage e applica la migrazione Antonino. Distribuisci soltanto la funzione `antonino` e il nuovo artefatto Pages per includere il consenso. Il consenso è una pagina separata dalla PWA.
+2. In [Supabase Auth](https://supabase.com/dashboard/project/cmcsbartuhsbruzqccfx/auth/oauth-server) attiva OAuth 2.1, usa `https://ricette.oltrarnocollection.it` come Site URL e `/mcp-consent.html` come percorso di autorizzazione. Mantieni disabilitata la registrazione dinamica. Registra due client pubblici con PKCE S256, uno per `https://claude.ai/api/mcp/auth_callback` e uno per il redirect di ChatGPT. Per i client che richiedono un secret usa un client confidenziale e configura il secret direttamente nel client.
+3. Con l’UUID dell’account editoriale confermato associa i due ID client in `private.mcp_grants` con `connector = 'antonino'`. Il solo account indicato può autorizzare il collegamento. Il ruolo e il diritto di pubblicazione provengono da `private.recipe_authors`. Per bloccare un client già collegato, rimuovi il suo grant e revoca il relativo consenso OAuth in Supabase Auth.
+4. Bring Connect usa CASA come lista predefinita. Il principal server `antonino-server` ha lettura e aggiunta limitate a CASA. La Edge Function legge la chiave dal segreto Vault `antonino_bring_token` tramite una RPC riservata al service role. OAuth e il consenso di Antonino governano l’accesso agli strumenti di Antonino. Il collegamento diretto a Bring Connect usa il proprio OAuth separato.
+5. Completa login e consenso da entrambe le chat. In ambiente di prova, rileggi una ricetta, salva e pubblica una bozza sintetica, prova l’associazione di una foto e invia una lista a una destinazione Bring dedicata al collaudo.
+
+## Registro e recupero
+
+Ogni salvataggio editoriale conserva l’UUID di richiesta, l’autore, l’ora, il numero di revisione e lo snapshot in Postgres. Gli originali importati sono immutabili. Per recuperare ricette e immagini dopo l’avvio dei caricamenti, usa il [runbook di backup e ripristino](RELEASE_RUNBOOK.md), che include byte del bucket e prova su un’istanza isolata. La copia logica cifrata iniziale si può provare su PostgreSQL temporaneo con `tools/restore_antonino_snapshot.py --disposable-test`, dopo aver caricato lo schema della revisione citata nel backup. Questo collaudo riproduce le tabelle applicative e gli UUID editoriali in un ambiente isolato. Autenticazione, collegamenti OAuth e secret operativi si riconfigurano sul progetto di ripristino.

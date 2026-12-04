@@ -86,3 +86,39 @@ begin
   end if;
 end $$;
 rollback;
+
+begin;
+insert into private.mcp_grants(connector, client_id, user_id) values
+  ('antonino', '12345678-1000-4000-8000-000000000011', '11111111-1111-4111-8111-111111111111'),
+  ('antonino', '12345678-1000-4000-8000-000000000012', '11111111-1111-4111-8111-111111111111');
+set local request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+set local request.jwt.claims = '{"client_id":"12345678-1000-4000-8000-000000000011"}';
+set local role authenticated;
+select saved_id as antonino_id from public.save_recipe(
+  '{"slug":"mcp-antonino","category":"primi","base_yield":2,"yield_unit":"porzioni",
+    "it":{"title":"Pasta","sections":[{"heading":"Preparazione","level":2,"raw":"Cuoci e servi."}]},
+    "en":{"title":"Pasta","markdown":"## Preparation\nCook the pasta and serve hot.","translation_state":"reviewed"},
+    "ingredients":[{"ordinal":0,"text_it":"Pasta","text_en":"Pasta","quantity":180,"unit":"g","scalable":true}]}'::jsonb,
+  null, false, '12345678-1000-4000-8000-000000000013') \gset
+insert into public.recipe_mcp_favorites(recipe_id) values (:'antonino_id');
+select * from public.mcp_edit_recipe(:'antonino_id',1,'{}',true,'12345678-1000-4000-8000-000000000014');
+do $$ begin
+  if public.mcp_connector() is distinct from 'antonino' or public.photo_upload_folder() is null
+     or not exists(select 1 from public.recipes where slug='mcp-antonino' and revision=2 and status='published') then
+    raise exception 'Antonino could not publish';
+  end if;
+end $$;
+reset role;
+delete from private.mcp_grants where client_id='12345678-1000-4000-8000-000000000011';
+set local role authenticated;
+do $$ begin
+  if public.mcp_connector() is not null or public.photo_upload_folder() is not null
+     or exists (select 1 from public.recipe_mcp_favorites) then raise exception 'Revoked client kept access'; end if;
+end $$;
+set local request.jwt.claims = '{"client_id":"12345678-1000-4000-8000-000000000012"}';
+do $$ begin
+  if public.mcp_connector() is distinct from 'antonino' or not exists (select 1 from public.recipe_mcp_favorites) then
+    raise exception 'Revocation affected a different client';
+  end if;
+end $$;
+rollback;
