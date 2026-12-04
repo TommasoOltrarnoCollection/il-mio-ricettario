@@ -1,7 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { createClient } from "@supabase/supabase-js";
 
-export type Connector = "ricettario-mcp" | "bring-connect";
+export type Connector = "ricettario-mcp" | "bring-connect" | "antonino";
 export type Database = ReturnType<typeof database>;
 
 export class ToolError extends Error {}
@@ -80,7 +80,7 @@ export function serveMcp(
     const metadata = `${resource}/oauth-protected-resource`;
     const incoming = new URL(request.url).pathname.replace(/^\/functions\/v1(?=\/)/, "");
     const clientOrigin = request.headers.get("origin");
-    if (clientOrigin !== null && clientOrigin !== origin && clientOrigin !== "https://claude.ai") {
+    if (clientOrigin !== null && ![origin, "https://claude.ai", "https://chatgpt.com"].includes(clientOrigin)) {
       return new Response(null, { status: 403 });
     }
     if (request.method === "GET" && incoming === `/${name}/oauth-protected-resource`) {
@@ -105,7 +105,7 @@ export function serveMcp(
       });
     }
     const handler = createMcpHandler(() => {
-      const server = new McpServer({ name, version: "1.0.0" });
+      const server = new McpServer({ name, title: name === "antonino" ? "Antonino MCP" : undefined, version: "1.0.0" });
       register(server, db);
       return server;
     });

@@ -9,11 +9,14 @@ const signIn = login.querySelector<HTMLButtonElement>('button')!;
 
 const config = parsePublicConfig(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 const requestId = new URLSearchParams(location.search).get('authorization_id');
-const callback = 'https://claude.ai/api/mcp/auth_callback';
 const validId = requestId && /^[a-zA-Z0-9_-]{1,160}$/.test(requestId);
 let token: string | null = null;
 
 const connectors = {
+  antonino: [
+    'Antonino MCP',
+    'La chat potrà leggere il Ricettario, usare i tuoi permessi editoriali e gestire le liste Bring autorizzate.',
+  ],
   'ricettario-mcp': [
     'Ricettario MCP',
     'Claude potrà leggere ricette e preferiti e usare i permessi editoriali del tuo account per modificare e pubblicare ricette.',
@@ -47,11 +50,23 @@ function object(input: unknown): Record<string, unknown> {
   return typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
 }
 
+function callback(input: unknown): URL {
+  if (typeof input !== 'string') throw new Error('Indirizzo di ritorno assente.');
+  const url = new URL(input);
+  const claude = url.origin === 'https://claude.ai' && url.pathname === '/api/mcp/auth_callback';
+  const chatgpt = url.origin === 'https://chatgpt.com' &&
+    (url.pathname === '/connector_platform_oauth_redirect' || /^\/connector\/oauth\/[A-Za-z0-9_-]+$/.test(url.pathname));
+  if ((!claude && !chatgpt) || url.username || url.password || url.hash) {
+    throw new Error('Indirizzo di ritorno non valido.');
+  }
+  return url;
+}
+
+let approvedCallback: URL | null = null;
 function redirect(input: unknown) {
-  if (typeof input !== 'string') throw new Error('Ritorno a Claude non disponibile.');
-  const target = new URL(input);
-  if (target.origin + target.pathname !== callback || target.username || target.password || target.hash) {
-    throw new Error('Ritorno a Claude non valido.');
+  const target = callback(input);
+  if (approvedCallback && (target.origin !== approvedCallback.origin || target.pathname !== approvedCallback.pathname)) {
+    throw new Error('Indirizzo di ritorno diverso da quello autorizzato.');
   }
   token = null;
   location.assign(target);
@@ -90,8 +105,12 @@ login.addEventListener('submit', async (event) => {
     }
     const clientId = object(details.client).id;
     const connector = typeof clientId === 'string' ? grants[clientId] : undefined;
-    if (details.redirect_uri !== callback || typeof connector !== 'string' || !Object.hasOwn(connectors, connector)) {
+    if (typeof connector !== 'string' || !Object.hasOwn(connectors, connector)) {
       throw new Error('Richiesta non autorizzata.');
+    }
+    approvedCallback = callback(details.redirect_uri);
+    if (connector !== 'antonino' && approvedCallback.hostname !== 'claude.ai') {
+      throw new Error('Richiesta non autorizzata per questo connettore.');
     }
     const [name, permissions] = connectors[connector as keyof typeof connectors];
     document.querySelector<HTMLElement>('#connector')!.textContent = name;
@@ -102,7 +121,7 @@ login.addEventListener('submit', async (event) => {
     approval.focus();
   } catch {
     token = null;
-    status.textContent = 'Accesso non riuscito. Verifica le credenziali e riapri la richiesta da Claude se è scaduta.';
+    status.textContent = 'Accesso non riuscito. Verifica le credenziali e riapri la richiesta dalla chat se è scaduta.';
   } finally {
     signIn.disabled = false;
   }
@@ -114,7 +133,7 @@ async function decide(action: 'approve' | 'deny') {
   try {
     redirect(object(await json(`${path}/consent`, 'POST', { action })).redirect_url);
   } catch {
-    status.textContent = 'Impossibile completare il collegamento. Riapri la richiesta da Claude.';
+    status.textContent = 'Impossibile completare il collegamento. Riapri la richiesta dalla chat.';
   } finally {
     approval.disabled = denial.disabled = false;
   }

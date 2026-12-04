@@ -4,6 +4,7 @@ import { connectBring } from "@micsob/bring-api-client";
 import { z } from "zod";
 import { serveMcp } from "../supabase/functions/_shared/mcp.ts";
 import { authorizedBackend, execute } from "../supabase/functions/bring-connect/handler.ts";
+import { callBring } from "../supabase/functions/antonino/bring.ts";
 
 const origin = "https://project.example";
 const id = "12345678-1000-4000-8000-000000000001";
@@ -144,4 +145,37 @@ Deno.test("Oltrarno backend accepts only its own server credential", async () =>
   equal(await authorizedBackend("b".repeat(64), expected), false);
   equal(await authorizedBackend("not-a-service-token", expected), false);
   equal(await authorizedBackend(key, undefined), false);
+});
+
+Deno.test("Antonino sends shopping items only to the scoped Bring Connect gateway", async () => {
+  const token = "bc_api_" + "b".repeat(43);
+  const settings = { MCP_PUBLIC_ORIGIN: origin, BRING_ANTONINO_TOKEN: token };
+  const old = Object.keys(settings).map((name) => [name, Deno.env.get(name)] as const);
+  for (const [name, value] of Object.entries(settings)) Deno.env.set(name, value);
+  const args = { list_id: id, items: [{ name: "Farina", quantity: "400 g" }] };
+  try {
+    const sent = await callBring("bring_add_items", args, async (input, init) => {
+      const request = new Request(input, init as RequestInit);
+      equal(request.url, origin + "/functions/v1/bring-connect/api/v1");
+      equal(request.method, "POST");
+      equal(request.redirect, "error");
+      equal(request.headers.get("authorization"), "Bearer " + token);
+      deepStrictEqual(await request.json(), { operation: "bring_add_items", arguments: args });
+      return Response.json({ result: { added: ["Farina"] } });
+    });
+    deepStrictEqual(sent, { added: ["Farina"] });
+    await rejects(
+      () => callBring("bring_list_items", { list_id: foreign }, async () => new Response(null, { status: 403 })),
+      /non autorizzati/,
+    );
+    Deno.env.delete("BRING_ANTONINO_TOKEN");
+    await rejects(() => callBring("bring_list_lists", {}, async () => {
+      throw new Error("No outbound request expected");
+    }), /non è ancora abilitato/);
+  } finally {
+    for (const [name, value] of old) {
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
 });

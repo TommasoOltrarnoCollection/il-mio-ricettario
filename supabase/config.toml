@@ -11,3 +11,7 @@ import_map = "./functions/deno.json"
 [functions.bring-connect]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+[functions.antonino]
+verify_jwt = false
+import_map = "./functions/deno.json"
