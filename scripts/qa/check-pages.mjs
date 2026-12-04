@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-const root = new Set(['CNAME', 'assets', 'index.html', 'manifest.webmanifest', 'sw.js']);
+const root = new Set(['CNAME', 'assets', 'index.html', 'mcp-consent.html', 'manifest.webmanifest', 'sw.js']);
 assert.deepEqual(new Set(await readdir('dist')), root);
 assert.equal(await readFile('dist/CNAME', 'utf8'), await readFile('CNAME', 'utf8'));
 
@@ -36,6 +36,9 @@ for (const entry of assets) {
   if (/\.js$/.test(path)) assert.doesNotMatch(source, /Fotografia reale illustrativa|The ragù simmers until the tomato clings/, 'Illustrative demonstration recipes must not ship to Pages');
 }
 assert.deepEqual(seen, new Set(photos.keys()), 'Approved photo derivatives must all be packaged');
+const consent = await readFile('dist/mcp-consent.html', 'utf8');
+assert.match(consent, /<meta name="referrer" content="no-referrer">/);
+assert.match(consent, /<form id="login" method="post" hidden>/);
 const worker = await readFile('dist/sw.js', 'utf8');
-assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']/);
+assert.doesNotMatch(worker, /__BUILD_ID__|\.nojekyll|["']CNAME["']|mcp-consent\.html/);
 console.log('Pages package, host files and client credential boundary verified.');

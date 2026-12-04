@@ -1,5 +1,5 @@
-import { categories, pair, type Ingredient, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model'
-import { approvedPhoto } from './approvedPhotos'
+import { categories, pair, type Ingredient, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model.ts'
+import { approvedPhoto } from './approvedPhotos.ts'
 
 type Row = Record<string, unknown>
 const object = (value: unknown): Row =>
@@ -371,18 +371,33 @@ export function mapPublishedRow(input: unknown): Recipe | null {
     (/[A-Za-zÀ-ÿ]/.test(sourceYield) ? 'Original (IT) · ' + sourceYield : sourceYield)
   const difficulty = numberValue(row.difficulty)
   const level = difficulty ? pair(difficulty + '/5', difficulty + '/5') : pair('', '')
-  const photo = approvedPhoto(str(row.slug), pair(str(it.title), str(en.title)))
+  const title = pair(str(it.title), str(en.title))
+  const storedPhotos = sorted(row.recipe_photos).flatMap(entry => {
+    const path = str(entry.object_path)
+    const [folder, source, recipeId, filename, ...extra] = path.split('/')
+    // Keep the approved-file policy for legacy Storage rows. The MCP upload
+    // path binds explicitly associated editorial photos to their recipe.
+    if (!storagePhotoPath(path) || !/^[0-9a-f-]{36}$/.test(folder) ||
+      source !== 'mcp' || recipeId !== row.id || !filename || extra.length ||
+      !/^[0-9a-f-]{36}-[0-9a-f]{20}\.(?:jpe?g|png|webp|avif)$/.test(filename)) return []
+    return [{
+      image: path,
+      imageAlt: pair(str(entry.alt_it) || title.it, str(entry.alt_en) || title.en),
+      imageCredit: pair('', ''),
+    }]
+  })
+  const photo = storedPhotos[0] ?? approvedPhoto(str(row.slug), title)
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
-    id: str(row.id), slug: str(row.slug), category, title: pair(str(it.title), str(en.title)),
+    id: str(row.id), slug: str(row.slug), category, title,
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), ...measures, yieldLabel: pair(sourceYield, enYield),
     minutes: totalMinutes(str(row.info_raw) || italian.notes) ?? (str(row.slug) === 'erbe-miele-rustica' ? 10 : null),
     timeLabel: str(row.slug) === 'erbe-miele-rustica' && !tableValue(str(row.info_raw), /^tempo totale$/i)
       ? pair('circa 10 min (stima)', 'about 10 min (estimate)')
       : totalTimeLabel(str(row.info_raw) || italian.notes), level, revision,
     ...(photo ?? {image: '', imageAlt: pair('', ''), imageCredit: pair('', '')}),
-    additionalPhotos: [],
+    additionalPhotos: storedPhotos.slice(1),
     ingredients: groups(items, scaleBase !== null || multiplierBase !== undefined, revision, str(row.slug), multiplierBase !== undefined),
     ingredientNotes: pair(italian.ingredientNotes, english.ingredientNotes),
     steps: localizedSteps(italian.steps, english.steps),

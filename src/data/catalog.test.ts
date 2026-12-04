@@ -72,6 +72,19 @@ describe('Brace catalog', () => {
     pending.recipe_texts[1].translation_state = 'pending'
     expect(mapPublishedRow(pending)).toBeNull()
   })
+  it('shows editorial MCP photos only for the published recipe in the upload path', () => {
+    const source = published('11111111-1111-4111-8111-111111111111')
+    const folder = '22222222-2222-4222-8222-222222222222'
+    const request = '33333333-3333-4333-8333-333333333333'
+    const filename = request + '-a1234567890123456789.webp'
+    const path = folder + '/mcp/' + source.id + '/' + filename
+    source.recipe_photos = [
+      {ordinal:0, object_path:folder + '/mcp/' + request + '/' + filename, provenance:'real', alt_it:'Altra', alt_en:'Other'},
+      {ordinal:1, object_path:path, provenance:'real', alt_it:'Prima', alt_en:'First'},
+    ]
+    expect(mapPublishedRow(source)).toMatchObject({image:path, imageAlt:{it:'Prima',en:'First'}, additionalPhotos:[]})
+    expect(mapPublishedRow({...source, status:'draft'})).toBeNull()
+  })
   it('restores legacy apple grams, paired weights, ranges and estimated total time', () => {
     const source = published()
     source.slug = 'torta-di-mele-cremosa-al-burro-e-vaniglia-con-crumble-croccante-alle-noci'
