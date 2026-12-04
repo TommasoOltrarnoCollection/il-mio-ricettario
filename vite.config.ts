@@ -9,5 +9,9 @@ export default defineConfig(({mode}) => {
   if (mode === 'pages' && config?.url !== 'https://cmcsbartuhsbruzqccfx.supabase.co') {
     throw new Error('The Pages build requires the dedicated recipe project and its public key');
   }
-  return {base: './', plugins: [react()]};
+  return {
+    base: './',
+    plugins: [react()],
+    build: { rollupOptions: { input: { app: 'index.html', consent: 'mcp-consent.html' } } },
+  };
 });

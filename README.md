@@ -38,3 +38,7 @@ Per il collaudo con Auth, PostgREST e Storage effettivi servono Docker, Supabase
 ## Candidato F6 e rilascio
 
 Il [verbale F6](docs/F6-REVISIONE.md) associa i requisiti alle prove e distingue il controllo sugli originali dal controllo delle traduzioni. La build per il dominio si prepara con `npm run build:pages` e si verifica con `node scripts/qa/check-pages.mjs`. Richiede la configurazione pubblica del progetto dedicato. Il [runbook di rilascio e ripristino](docs/RELEASE_RUNBOOK.md) descrive la sequenza per Pages, database, import e ritorno alla versione precedente.
+
+## Connettori MCP
+
+La [guida ai connettori MCP](docs/MCP-SUPABASE.md) descrive Ricettario MCP, Bring Connect, i permessi e il rilascio su Supabase.

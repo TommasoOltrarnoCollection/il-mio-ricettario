@@ -1,0 +1,13 @@
+project_id = "il-mio-ricettario"
+
+[db]
+major_version = 17
+
+# Token and protected resource discovery are handled by each function.
+[functions.ricettario-mcp]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.bring-connect]
+verify_jwt = false
+import_map = "./functions/deno.json"

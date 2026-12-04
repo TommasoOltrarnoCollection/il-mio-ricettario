@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "@modelcontextprotocol/server": "npm:@modelcontextprotocol/server@2.4.0",
+    "@micsob/bring-api-client": "npm:@micsob/bring-api-client@3.0.1",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "zod": "npm:zod@4.6.7"
+  },
+  "nodeModulesDir": "none"
+}
