@@ -5,10 +5,39 @@ import { z } from "zod";
 import { serveMcp } from "../supabase/functions/_shared/mcp.ts";
 import { authorizedBackend, execute } from "../supabase/functions/bring-connect/handler.ts";
 import { callBring } from "../supabase/functions/antonino/bring.ts";
+import { isCleanWebp, uploadPhoto } from "../supabase/functions/antonino/photo-upload.ts";
 
 const origin = "https://project.example";
 const id = "12345678-1000-4000-8000-000000000001";
 const foreign = "12345678-1000-4000-8000-000000000003";
+
+Deno.test("Antonino photo upload checks the site and requires an editor session", async () => {
+  const endpoint = "https://project.example/functions/v1/antonino/photo-upload";
+  const site = "https://ricette.oltrarnocollection.it";
+  const noOrigin = await uploadPhoto(new Request(endpoint));
+  equal(noOrigin.status, 403);
+  const preflight = await uploadPhoto(new Request(endpoint, { method: "OPTIONS", headers: { Origin: site } }));
+  equal(preflight.status, 204);
+  equal(preflight.headers.get("access-control-allow-origin"), site);
+  const unsignedIn = await uploadPhoto(new Request(endpoint, { headers: { Origin: site } }));
+  equal(unsignedIn.status, 401);
+});
+
+Deno.test("Antonino photo validation rejects metadata, trailing chunks and oversized dimensions", () => {
+  // A synthetic container header for an ordinary 16×16 lossy VP8 keyframe.
+  const clean = Uint8Array.from([
+    ...new TextEncoder().encode("RIFF"), 22, 0, 0, 0, ...new TextEncoder().encode("WEBPVP8 "),
+    10, 0, 0, 0, 0, 0, 0, 0x9d, 1, 0x2a, 16, 0, 16, 0,
+  ]);
+  equal(isCleanWebp(clean), true);
+  const metadata = Uint8Array.from([...clean, ...new TextEncoder().encode("EXIF\u0000\u0000\u0000\u0000")]);
+  metadata[4] += 8;
+  equal(isCleanWebp(metadata), false);
+  const oversized = clean.slice();
+  oversized[27] = 8;
+  equal(isCleanWebp(oversized), false);
+  equal(isCleanWebp(clean.subarray(0, 28)), false);
+});
 
 Deno.test("MCP discovery, origin and OAuth client isolation", async () => {
   const priorFetch = globalThis.fetch;

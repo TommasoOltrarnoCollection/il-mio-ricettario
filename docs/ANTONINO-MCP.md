@@ -17,7 +17,14 @@ Il collegamento richiede il rilascio di `/mcp-consent.html`, OAuth 2.1 attivo ne
 
 Prova prima con «Cerca una ricetta con il limone e calcola le dosi per quattro persone». Le traduzioni vengono preparate dalla chat, senza API di traduzione a pagamento. Salva il testo con `aggiorna_traduzione` e gli ingredienti bilingui con `modifica_ricetta`. Conferma il testo inglese revisionato prima della pubblicazione. Le modifiche di una ricetta già pubblicata sono visibili al successivo aggiornamento del catalogo. Il tool `pubblica_ricetta` richiede l’ultima revisione della bozza, un UUID di richiesta e ruolo publisher.
 
-Per le foto, carica JPEG, PNG, WebP o AVIF fino a 1 MiB con `carica_foto_ricetta` e associa il percorso alla ricetta con `modifica_ricetta`. Indica la provenienza e fornisci testi alternativi IT/EN. Per sostituire o staccare una foto, aggiorna la lista; i file precedenti restano disponibili per le revisioni archiviate. Il client deve poter fornire il contenuto base64 al tool. Il caricamento diretto degli allegati di una chat non è stato collaudato.
+### Caricare una foto dall’iPhone
+
+1. Chiedi ad Antonino di preparare una bozza e di fornirti il link per la foto.
+2. Apri il link in Safari, accedi con lo stesso account del Ricettario e scegli la foto. Il link dura 20 minuti e accetta una sola immagine. Safari ridimensiona e converte la foto in WebP fino a 1 MiB, eliminando i metadati.
+3. Torna nella stessa chat e scrivi «Ho caricato la foto». Antonino verifica il caricamento e associa la foto alla bozza con provenienza e testi alternativi IT/EN.
+4. Rivedi la ricetta e conferma esplicitamente la pubblicazione.
+
+I client MCP che possono fornire il contenuto base64 possono anche usare `carica_foto_ricetta` con JPEG, PNG, WebP o AVIF fino a 1 MiB. Le revisioni pubblicate e le relative foto sono visibili nel catalogo.
 
 Per la spesa, `bring_compila_lista` compone le voci in una lista Bring esistente e autorizzata. Antonino può calcolare le dosi e raggruppare gli ingredienti prima dell’invio. Il tool aggiunge fino a 50 ingredienti, conserva le voci già presenti e segnala eventuali esiti da verificare. La creazione di un nuovo contenitore si esegue nell’app Bring. [Bring! — Items & Lists](https://www.getbring.com/help-center-main-categories/items-lists)
 
@@ -45,6 +52,7 @@ destinatari serve un SMTP già configurato nel progetto.
 3. Con l’UUID dell’account editoriale confermato associa i due ID client in `private.mcp_grants` con `connector = 'antonino'`. Il solo account indicato può autorizzare il collegamento. Il ruolo e il diritto di pubblicazione provengono da `private.recipe_authors`. Per bloccare un client già collegato, rimuovi il suo grant e revoca il relativo consenso OAuth in Supabase Auth.
 4. Bring Connect usa CASA come lista predefinita. Il principal server `antonino-server` ha lettura e aggiunta limitate a CASA. La Edge Function legge la chiave dal segreto Vault `antonino_bring_token` tramite una RPC riservata al service role. OAuth e il consenso di Antonino governano l’accesso agli strumenti di Antonino. Il collegamento diretto a Bring Connect usa il proprio OAuth separato.
 5. Completa login e consenso da entrambe le chat. In ambiente di prova, rileggi una ricetta, salva e pubblica una bozza sintetica, prova l’associazione di una foto e invia una lista a una destinazione Bring dedicata al collaudo.
+6. Per i link foto, salva un valore casuale di 32 byte in formato esadecimale nei segreti Edge con il nome `ANTONINO_PHOTO_UPLOAD_KEY`. Distribuisci la funzione `antonino` e pubblica il pacchetto Pages contenente `mcp-photo-upload.html` con il workflow di rilascio esistente. La rotazione della chiave invalida i link ancora aperti. Il bucket privato, i ruoli e le policy esistenti gestiscono anche questo flusso.
 
 ## Registro e recupero
 

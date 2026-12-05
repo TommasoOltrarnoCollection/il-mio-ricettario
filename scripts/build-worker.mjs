@@ -18,11 +18,12 @@ const files = (await filesIn(dist))
   .sort();
 const hash = createHash('sha256').update(template);
 const urls = [];
+const onlineOnly = /^(?:mcp-(?:consent|photo-upload)\.html$|assets\/(?:photoUpload-|photo-webp-|webp_enc(?:_simd)?-|webp-codec-notice\.txt$))/;
 for (const path of files) {
   const url = relative(dist, path).split(sep).join('/');
   hash.update(url).update('\0').update(await readFile(path));
-  // Bind the live consent document to the release digest. Fetch it over the network.
-  if (url !== 'mcp-consent.html') urls.push(url);
+  // Bind protected pages and the encoder to the digest and fetch them on demand.
+  if (!onlineOnly.test(url)) urls.push(url);
 }
 const source = template.replace('__BUILD_ID__', hash.digest('hex').slice(0, 20))
   .replace('/* BUILD_FILES */ []', JSON.stringify(urls));
