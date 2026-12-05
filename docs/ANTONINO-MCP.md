@@ -24,13 +24,15 @@ Per la spesa, `bring_compila_lista` compone le voci in una lista Bring esistente
 ## Recuperare la password
 
 Dalla schermata di collegamento scegli **Password dimenticata?**, inserisci l’indirizzo
-già associato al Ricettario e apri il link nello stesso browser. Imposta la nuova
-password e riapri il collegamento dalla chat. Il recupero riusa l’account e i permessi
-già assegnati.
+già associato al Ricettario e apri il link dell’email più recente nello stesso browser.
+Imposta la nuova password e riapri il collegamento dalla chat. Il recupero riusa
+l’account e i permessi già assegnati.
 
 Per il rilascio, verifica in [Supabase Auth → URL Configuration](https://supabase.com/dashboard/project/cmcsbartuhsbruzqccfx/auth/url-configuration)
 che `https://ricette.oltrarnocollection.it/mcp-consent.html` sia tra le destinazioni
-consentite. Il template Recovery usa il link di conferma Supabase. Con il servizio
+consentite e che il ritorno mantenga il parametro `recovery_request`. La pagina
+apre il modulo per la nuova password dopo aver verificato il codice con il verifier
+S256 della richiesta corrispondente. Il template Recovery usa il link di conferma Supabase. Con il servizio
 SMTP predefinito il destinatario deve fare parte del team Supabase. Per altri
 destinatari serve un SMTP già configurato nel progetto.
 [Recupero in Supabase](https://supabase.com/docs/guides/auth/passwords)

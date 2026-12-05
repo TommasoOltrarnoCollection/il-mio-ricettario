@@ -1,7 +1,9 @@
 import { parsePublicConfig } from './data/config.ts';
-import { generateRecoveryChallenge, readRecoveryVerifier, recoveryStorageKey } from './password-recovery.ts';
+import { createRecoveryRequest, pruneExpiredRecoveryRequests, readRecoveryVerifier, recoveryStorageKey } from './password-recovery.ts';
 import './styles/brace.css';
 import './styles/mcp-consent.css';
+
+class RejectedRequest extends Error {}
 
 function startConsent() {
   const template = document.querySelector<HTMLTemplateElement>('#oauth-consent');
@@ -29,7 +31,9 @@ function startConsent() {
   const requestId = query.get('authorization_id');
   const validId = requestId && /^[a-zA-Z0-9_-]{1,160}$/.test(requestId);
   const recoveryCode = query.get('code');
-  const recoveryReturn = query.has('code') || query.has('error') || query.has('error_code') || Boolean(location.hash);
+  const recoveryRequest = query.get('recovery_request');
+  const recoveryError = query.has('error') || query.has('error_code') || Boolean(location.hash);
+  const recoveryReturn = Boolean(recoveryRequest || recoveryError || query.has('code'));
   let token: string | null = null;
   let recoveryToken: string | null = null;
 
@@ -63,7 +67,10 @@ function startConsent() {
       redirect: 'error',
       referrerPolicy: 'no-referrer',
     });
-    if (!response.ok) throw new Error('Richiesta rifiutata.');
+    if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+      throw new RejectedRequest('Richiesta rifiutata.');
+    }
+    if (!response.ok) throw new Error('Servizio temporaneamente non disponibile.');
     return response.status === 204 ? null : await response.json();
   }
 
@@ -125,20 +132,22 @@ function startConsent() {
     show('message', 'Scegli una nuova password', 'Verifica del link di recupero.');
     forgot.hidden = true;
     try {
-      if (!config || requestId || !recoveryCode || !/^[a-zA-Z0-9_-]{1,160}$/.test(recoveryCode)) {
+      if (!config || query.has('authorization_id') || recoveryError || !recoveryRequest
+          || !recoveryCode || !/^[a-zA-Z0-9_-]{1,160}$/.test(recoveryCode)) {
         throw new Error('Link non valido.');
       }
-      const key = recoveryStorageKey(config.url);
-      const verifier = readRecoveryVerifier(localStorage, key);
+      const key = recoveryStorageKey(config.url, recoveryRequest);
+      const pending = localStorage.getItem(key);
+      const verifier = await readRecoveryVerifier(pending, recoveryRequest);
       const session = object(await json('/auth/v1/token?grant_type=pkce', 'POST', {
         auth_code: recoveryCode, code_verifier: verifier,
       }, null));
       if (typeof session.access_token !== 'string' || !session.access_token) throw new Error('Sessione assente.');
-      localStorage.removeItem(key);
       recoveryToken = session.access_token;
+      localStorage.removeItem(key);
       show('update', 'Scegli una nuova password', 'Imposta la password del tuo account del Ricettario.', true);
     } catch {
-      show('message', 'Recupera la password', 'Apri il link nello stesso browser in cui l’hai richiesto, oppure richiedine uno nuovo.', true);
+      show('message', 'Recupera la password', 'Apri il link più recente nello stesso browser in cui l’hai richiesto, oppure richiedine uno nuovo.', true);
     }
   }
 
@@ -162,24 +171,22 @@ function startConsent() {
     const email = recoverEmail.value.trim();
     sendLink.disabled = back.disabled = true;
     try {
-      const pkce = await generateRecoveryChallenge();
-      const key = recoveryStorageKey(config.url);
-      const previous = localStorage.getItem(key);
-      const pending = JSON.stringify({ verifier: pkce.verifier, expires: Date.now() + 60 * 60 * 1000 });
-      localStorage.setItem(key, pending);
+      const pkce = await createRecoveryRequest();
+      const key = recoveryStorageKey(config.url, pkce.id);
+      pruneExpiredRecoveryRequests(localStorage, config.url);
+      localStorage.setItem(key, JSON.stringify(pkce));
       const redirectTo = new URL(location.pathname, location.origin);
+      redirectTo.searchParams.set('recovery_request', pkce.id);
       // Keep the response the same for an unknown account and a rejected delivery.
       try {
         await json(`/auth/v1/recover?${new URLSearchParams({ redirect_to: redirectTo.href })}`, 'POST', {
           email, code_challenge: pkce.challenge, code_challenge_method: 's256',
         }, null);
-      } catch {
-        if (localStorage.getItem(key) === pending) {
-          if (previous === null) localStorage.removeItem(key);
-          else localStorage.setItem(key, previous);
-        }
+      } catch (error) {
+        // A network interruption can happen after Supabase has accepted the email.
+        if (error instanceof RejectedRequest) localStorage.removeItem(key);
       }
-      status.textContent = 'Se l’indirizzo è abilitato, riceverai un link di recupero. Controlla anche la posta indesiderata.';
+      status.textContent = 'Se l’indirizzo è abilitato, riceverai un link di recupero. Apri l’email più recente in questo browser.';
     } catch {
       status.textContent = 'Il recupero richiede un browser che consenta di conservare la richiesta in questa sessione.';
     } finally {

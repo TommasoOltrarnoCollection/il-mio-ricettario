@@ -23,6 +23,7 @@ test.describe('OAuth password recovery', () => {
 
   test('sends an S256 challenge, accepts the email link in a new tab and changes the password', async ({ context, page, baseURL }, testInfo) => {
     let verifier = '';
+    let returnUrl!: URL;
     let passwordUpdated = false;
     let signedOut = false;
     await context.route(`${project}/auth/v1/**`, async (route) => {
@@ -30,11 +31,17 @@ test.describe('OAuth password recovery', () => {
       const url = new URL(request.url());
       if (url.pathname === '/auth/v1/recover') {
         expect(request.method()).toBe('POST');
-        expect(url.searchParams.get('redirect_to')).toBe(new URL('mcp-consent.html', baseURL).href);
+        returnUrl = new URL(url.searchParams.get('redirect_to')!);
+        const requestId = returnUrl.searchParams.get('recovery_request');
+        expect(requestId).toMatch(/^[a-zA-Z0-9_-]{22}$/);
+        const expectedReturn = new URL('mcp-consent.html', baseURL);
+        expectedReturn.searchParams.set('recovery_request', requestId!);
+        expect(returnUrl.href).toBe(expectedReturn.href);
         const data = request.postDataJSON();
         expect(data).toMatchObject({ email: 'account@example.test', code_challenge_method: 's256' });
         expect(data.code_challenge).toMatch(/^[a-zA-Z0-9_-]{43}$/);
-        verifier = await page.evaluate((host) => JSON.parse(localStorage.getItem(`ricettario:password-recovery:${host}`)!).verifier, project);
+        verifier = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).verifier,
+          `ricettario:password-recovery:${project}:${requestId}`);
         const { createHash } = await import('node:crypto');
         expect(data.code_challenge).toBe(createHash('sha256').update(verifier).digest('base64url'));
         await route.fulfill({ json: {} });
@@ -65,7 +72,8 @@ test.describe('OAuth password recovery', () => {
     await page.getByRole('button', { name: 'Invia il link di recupero' }).click();
     await expect(page.getByRole('status')).toContainText('Se l’indirizzo è abilitato');
     const recovered = await context.newPage();
-    await recovered.goto('mcp-consent.html?code=recovery-code');
+    returnUrl.searchParams.set('code', 'recovery-code');
+    await recovered.goto(returnUrl.href);
     await expect(recovered.getByRole('heading', { name: 'Scegli una nuova password' })).toBeVisible();
     await expect(recovered).toHaveURL(new URL('mcp-consent.html', baseURL).href);
     await expect(recovered.getByLabel('Nuova password', { exact: true })).toBeFocused();
@@ -80,6 +88,77 @@ test.describe('OAuth password recovery', () => {
     await expect(recovered.getByRole('heading', { name: 'Password aggiornata' })).toBeVisible();
     await expect.poll(() => signedOut).toBe(true);
     expect(passwordUpdated).toBe(true);
+  });
+
+  test('keeps requests from two tabs separate and rejects a changed verifier before asking for a password', async ({ context, page, baseURL }) => {
+    const links: URL[] = [];
+    const exchanges: unknown[] = [];
+    let replyToFirst!: () => void;
+    const firstReply = new Promise<void>((resolve) => { replyToFirst = resolve; });
+    await context.route(`${project}/auth/v1/**`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/auth/v1/recover') {
+        links.push(new URL(url.searchParams.get('redirect_to')!));
+        if (links.length === 1) {
+          await firstReply;
+          await route.fulfill({ json: {} });
+        } else {
+          // The server accepted this request, but the browser lost the response.
+          await route.abort();
+        }
+      } else {
+        const data = request.postDataJSON();
+        exchanges.push(data);
+        if (data.auth_code === 'current-code') {
+          await route.fulfill({ json: { access_token: 'fixture-recovery-bearer' } });
+        } else {
+          await route.fulfill({ status: 400, json: { error_code: 'bad_code_verifier' } });
+        }
+      }
+    });
+    await page.goto('mcp-consent.html');
+    await page.getByRole('button', { name: 'Password dimenticata?' }).click();
+    await page.getByRole('textbox', { name: 'Email' }).fill('account@example.test');
+    await page.getByRole('button', { name: 'Invia il link di recupero' }).click();
+    await expect.poll(() => links.length).toBe(1);
+    const other = await context.newPage();
+    await other.goto('mcp-consent.html');
+    await other.getByRole('button', { name: 'Password dimenticata?' }).click();
+    await other.getByRole('textbox', { name: 'Email' }).fill('account@example.test');
+    await other.getByRole('button', { name: 'Invia il link di recupero' }).click();
+    await expect.poll(() => links.length).toBe(2);
+    await expect(other.getByRole('status')).toContainText('Se l’indirizzo è abilitato');
+    replyToFirst();
+    expect(links[0].href).not.toBe(links[1].href);
+
+    const keys = links.map((url) => `ricettario:password-recovery:${project}:${url.searchParams.get('recovery_request')}`);
+    const [older, newer] = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)!), keys);
+    expect(JSON.parse(older).verifier).not.toBe(JSON.parse(newer).verifier);
+    await page.evaluate(({ key, value }) => {
+      const record = JSON.parse(value);
+      record.verifier = (record.verifier[0] === 'A' ? 'B' : 'A') + record.verifier.slice(1);
+      localStorage.setItem(key, JSON.stringify(record));
+    }, { key: keys[1], value: newer });
+
+    const recovered = await context.newPage();
+    links[1].searchParams.set('code', 'current-code');
+    await recovered.goto(links[1].href);
+    await expect(recovered.getByRole('status')).toContainText('link più recente');
+    await expect(recovered.getByLabel('Nuova password', { exact: true })).toBeHidden();
+    expect(exchanges).toHaveLength(0);
+
+    links[0].searchParams.set('code', 'old-code');
+    await recovered.goto(links[0].href);
+    await expect(recovered.getByRole('status')).toContainText('link più recente');
+    await expect(recovered.getByLabel('Nuova password', { exact: true })).toBeHidden();
+    expect(exchanges).toEqual([{ auth_code: 'old-code', code_verifier: JSON.parse(older).verifier }]);
+
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: keys[1], value: newer });
+    await recovered.goto(links[1].href);
+    await expect(recovered.getByLabel('Nuova password', { exact: true })).toBeVisible();
+    await expect(recovered).toHaveURL(new URL('mcp-consent.html', baseURL).href);
+    expect(exchanges[1]).toEqual({ auth_code: 'current-code', code_verifier: JSON.parse(newer).verifier });
   });
 
   test('keeps the existing login and Claude consent flow available', async ({ context, page }) => {
