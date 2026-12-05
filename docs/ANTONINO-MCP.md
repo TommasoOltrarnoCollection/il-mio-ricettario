@@ -21,6 +21,21 @@ Per le foto, carica JPEG, PNG, WebP o AVIF fino a 1 MiB con `carica_foto_ricetta
 
 Per la spesa, `bring_compila_lista` compone le voci in una lista Bring esistente e autorizzata. Antonino può calcolare le dosi e raggruppare gli ingredienti prima dell’invio. Il tool aggiunge fino a 50 ingredienti, conserva le voci già presenti e segnala eventuali esiti da verificare. La creazione di un nuovo contenitore si esegue nell’app Bring. [Bring! — Items & Lists](https://www.getbring.com/help-center-main-categories/items-lists)
 
+## Recuperare la password
+
+Dalla schermata di collegamento scegli **Password dimenticata?**, inserisci l’indirizzo
+già associato al Ricettario e apri il link nello stesso browser. Imposta la nuova
+password e riapri il collegamento dalla chat. Il recupero riusa l’account e i permessi
+già assegnati.
+
+Per il rilascio, verifica in [Supabase Auth → URL Configuration](https://supabase.com/dashboard/project/cmcsbartuhsbruzqccfx/auth/url-configuration)
+che `https://ricette.oltrarnocollection.it/mcp-consent.html` sia tra le destinazioni
+consentite. Il template Recovery usa il link di conferma Supabase. Con il servizio
+SMTP predefinito il destinatario deve fare parte del team Supabase. Per altri
+destinatari serve un SMTP già configurato nel progetto.
+[Recupero in Supabase](https://supabase.com/docs/guides/auth/passwords)
+· [Invio delle email](https://supabase.com/docs/guides/auth/auth-smtp)
+
 ## Attivazione nel progetto esistente
 
 1. Verifica il backup cifrato di database e Storage e applica la migrazione Antonino. Distribuisci soltanto la funzione `antonino` e il nuovo artefatto Pages per includere il consenso. Il consenso è una pagina separata dalla PWA.
