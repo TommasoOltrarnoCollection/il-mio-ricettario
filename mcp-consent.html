@@ -6,25 +6,58 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="theme-color" content="#181719">
+  <link rel="icon" href="%BASE_URL%assets/brace.svg" type="image/svg+xml">
   <title>Autorizza il collegamento · Il Mio Ricettario</title>
   <script type="module" src="/src/mcp-consent.ts"></script>
 </head>
 <body>
   <template id="oauth-consent">
-    <main>
-      <h1>Autorizza il collegamento</h1>
-      <p id="status" role="status">Verifica della richiesta di collegamento.</p>
-      <form id="login" method="post" hidden>
-        <label>Email <input name="email" type="email" autocomplete="username" required></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-        <button type="submit">Accedi al Ricettario</button>
-      </form>
-      <section id="consent" hidden aria-labelledby="connector">
-        <h2 id="connector"></h2>
-        <p id="permissions"></p>
-        <button id="approve" type="button">Autorizza</button>
-        <button id="deny" type="button">Rifiuta</button>
-      </section>
+    <main class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-panel">
+        <a class="auth-brand" href="./">
+          <img src="%BASE_URL%assets/brace.svg" alt="" width="42" height="42">
+          <span>Il mio ricettario</span>
+        </a>
+        <div class="auth-copy">
+          <h1 id="auth-title" tabindex="-1">Autorizza il collegamento</h1>
+          <p id="status" role="status">Verifica della richiesta di collegamento.</p>
+        </div>
+
+        <form id="login" method="post" hidden>
+          <label>Email <input name="email" type="email" autocomplete="username" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <button id="sign-in" class="auth-primary" type="submit">Accedi al Ricettario</button>
+        </form>
+        <button id="forgot-password" class="auth-link" type="button" hidden>Password dimenticata?</button>
+
+        <form id="recover-password" method="post" hidden>
+          <label>Email <input name="email" type="email" autocomplete="email" required></label>
+          <button class="auth-primary" type="submit">Invia il link di recupero</button>
+          <button id="back-to-login" class="auth-link" type="button">Torna all’accesso</button>
+        </form>
+
+        <form id="new-password" method="post" hidden>
+          <label>Nuova password
+            <input name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint">
+          </label>
+          <p class="auth-hint" id="password-hint">Scegli una password lunga e unica.</p>
+          <label>Conferma la nuova password
+            <input name="confirmation" type="password" autocomplete="new-password" required>
+          </label>
+          <button class="auth-primary" type="submit">Salva la nuova password</button>
+        </form>
+
+        <section id="consent" hidden aria-labelledby="connector">
+          <h2 id="connector"></h2>
+          <p id="permissions"></p>
+          <div class="auth-actions">
+            <button id="approve" class="auth-primary" type="button">Autorizza</button>
+            <button id="deny" class="auth-secondary" type="button">Rifiuta</button>
+          </div>
+        </section>
+      </div>
+      <img class="auth-photo" src="%BASE_URL%assets/approved/carbonara-b85a2ca2.webp" alt="" width="1448" height="1086" decoding="async">
     </main>
   </template>
 </body>
