@@ -1,9 +1,6 @@
 import { deepStrictEqual, equal, match, rejects } from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { connectBring } from "@micsob/bring-api-client";
 import { z } from "zod";
 import { serveMcp } from "../supabase/functions/_shared/mcp.ts";
-import { authorizedBackend, execute } from "../supabase/functions/bring-connect/handler.ts";
 import { callBring } from "../supabase/functions/antonino/bring.ts";
 
 const origin = "https://project.example";
@@ -86,65 +83,6 @@ Deno.test("MCP discovery, origin and OAuth client isolation", async () => {
       else Deno.env.set(name, value);
     }
   }
-});
-
-Deno.test("The Bring library runs on Deno with simulated API responses", async () => {
-  const purchase = [{ name: "Caffè", specification: "1 pacco" }];
-  const same = { listId: id, nome: "CAFFE" };
-  let mutations = 0;
-  let locked = false;
-  const bring = await connectBring({ email: "setup@example.test", password: "example" }, {
-    fetch: async (input, init) => {
-      const request = new Request(input, init as RequestInit);
-      const url = new URL(request.url);
-      if (url.pathname.endsWith("/bringauth")) {
-        return Response.json({ name: "Fixture", uuid: id, access_token: "mock", refresh_token: "mock-refresh" });
-      }
-      equal(request.headers.get("authorization"), "Bearer mock");
-      if (url.pathname.endsWith("/lists")) {
-        return Response.json({ lists: [{ listUuid: id, name: "Condivisa" }, { listUuid: foreign, name: "Altra" }] });
-      }
-      if (request.method === "PUT") {
-        mutations++;
-        const body = new URLSearchParams(await request.text());
-        if (body.get("remove")) purchase.splice(0, 1);
-        else purchase[0].specification = body.get("specification") ?? "";
-        return new Response(null, { status: 204 });
-      }
-      equal(url.pathname.endsWith(id), true);
-      return Response.json({ purchase, recently: [] });
-    },
-  });
-  const allowed = new Set([id]);
-  const lease = async (_listId: string, _token: string, acquire: boolean) => {
-    if (acquire && locked) return false;
-    locked = acquire;
-    return true;
-  };
-  deepStrictEqual(await execute({ azione: "liste" }, bring, allowed, lease), {
-    liste: [{ id, nome: "Condivisa" }],
-  });
-  await rejects(() => execute({ azione: "leggi", listId: foreign }, bring, allowed, lease), /non disponibile/);
-  const existing = await execute({ azione: "aggiungi", ...same, quantita: "2 pacchi" }, bring, allowed, lease);
-  equal("stato" in existing && existing.stato, "gia_presente");
-  equal(mutations, 0);
-  await execute({ azione: "modifica", ...same, quantita: "2 pacchi", precedente: "1 pacco" }, bring, allowed, lease);
-  equal(purchase[0].specification, "2 pacchi");
-  await execute({ azione: "modifica", ...same, quantita: "2 pacchi", precedente: "1 pacco" }, bring, allowed, lease);
-  equal(mutations, 1);
-  await execute({ azione: "rimuovi", ...same }, bring, allowed, lease);
-  await execute({ azione: "rimuovi", ...same }, bring, allowed, lease);
-  equal(mutations, 2);
-  equal(locked, false);
-});
-
-Deno.test("Oltrarno backend accepts only its own server credential", async () => {
-  const key = "a".repeat(64);
-  const expected = createHash("sha256").update(key).digest("hex");
-  equal(await authorizedBackend(key, expected), true);
-  equal(await authorizedBackend("b".repeat(64), expected), false);
-  equal(await authorizedBackend("not-a-service-token", expected), false);
-  equal(await authorizedBackend(key, undefined), false);
 });
 
 Deno.test("Antonino sends shopping items only to the scoped Bring Connect gateway", async () => {

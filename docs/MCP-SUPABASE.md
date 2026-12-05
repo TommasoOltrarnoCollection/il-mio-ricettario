@@ -1,12 +1,12 @@
 # Ricettario MCP e Bring Connect
 
-Entrambi i server usano Streamable HTTP su Supabase Edge Functions, nello stesso progetto del Ricettario. I percorsi di produzione sono quelli previsti dopo il rilascio.
+Entrambi i server usano Streamable HTTP su Supabase Edge Functions, nello stesso progetto del Ricettario. I percorsi di produzione appartengono al progetto `il-mio-ricettario`.
 
 | Server | Percorso | Accesso |
 | --- | --- | --- |
 | Ricettario MCP | `/functions/v1/ricettario-mcp` | OAuth 2.1 con PKCE e client Ricettario |
-| Bring Connect | `/functions/v1/bring-connect` | OAuth 2.1 con PKCE e client Bring |
-| Bring per Oltrarno Strength | `/functions/v1/bring-connect/api/v1` | Token dedicato al backend e liste autorizzate separatamente |
+| Bring Connect | `/functions/v1/bring-connect` | OAuth 2.1 con PKCE oppure token personale Bearer |
+| Bring per Oltrarno Strength | `/functions/v1/bring-connect/api/v1` | Token tecnico dedicato e liste autorizzate separatamente |
 
 ## Ricettario
 
@@ -20,20 +20,20 @@ I preferiti MCP sono legati all’utente Supabase. I preferiti, i timer e il pro
 
 ## Bring Connect
 
-`@micsob/bring-api-client@3.0.1` è il fork ESM della libreria `bring-shopping`. È privo di dipendenze runtime e usa `fetch`, `AbortSignal` e `URLSearchParams`. Import, accesso simulato, liste, aggiornamento e rimozione sono verificabili con Deno 2.1.4. L’accesso reale va collaudato con la lista autorizzata. La libreria usa l’email e la password Bring. Un account creato con un provider social richiede un metodo email/password funzionante per questo client. [Codice della libreria](https://github.com/mic-sob/node-bring-api) · [Runtime Edge 2.1](https://github.com/orgs/supabase/discussions/37941)
+La funzione pubblicata usa un adapter Deno per leggere e modificare le liste autorizzate, incluse quelle condivise. Il collegamento è indipendente dai client OAuth Supabase del Ricettario. I client OAuth di Bring Connect usano discovery, PKCE S256, un codice di collegamento monouso e rinnovo con rotazione del refresh token. Il servizio mantiene l’autorizzazione per lista nel proprio schema privato. [Condizioni Bring!](https://www.getbring.com/en/terms-of-use)
 
-Le condizioni pubbliche di Bring! descrivono il servizio consumer e riservano a Bring! Labs la possibilità di cambiarlo o interromperlo. Le pagine ufficiali documentano l’importazione di ricette, mentre la libreria usa un’interfaccia web priva di documentazione pubblica per leggere e modificare liste. La licenza MIT riguarda il codice della libreria. L’uso automatizzato e quello del gestionale non hanno una licenza API esplicita nelle condizioni consultate. Prima dell’uso nel gestionale, chiarire la disponibilità e le condizioni applicabili con Bring! Labs. [Condizioni Bring!](https://www.getbring.com/en/terms-of-use) · [Integrazione ufficiale di importazione](https://sites.google.com/getbring.com/bring-import-dev-guide/web-to-app-integration)
+In Claude, aggiungi l’endpoint come connettore personalizzato e usa **API key → Send as → Authorization: Bearer** con la credenziale personale già emessa. Se la schermata offre soltanto **No sign-in → Request headers**, inserisci `Authorization` con `Bearer`, uno spazio e il valore del token. Le credenziali tecniche per `/api/v1` sono separate. [Configurazione Claude](https://claude.com/docs/connectors/custom/add-unlisted)
 
-La lettura comprende solo le liste che l’account vede già in Bring e che sono abilitate per quel client. Vale anche per le liste condivise. Il connettore restituisce nome della lista, nomi degli ingredienti e specifiche. Bring memorizza quantità e note nello stesso campo testuale. `modifica` sostituisce quel campo. Usare `precedente` con la specifica appena letta per rilevare modifiche altrui. L’aggiunta conserva la voce già presente con lo stesso nome normalizzato per maiuscole, accenti e spazi. Le modifiche via connettore vengono serializzate per lista. Eventuali modifiche contemporanee dall’app Bring restano soggette alla disponibilità e alla consistenza dell’API del fornitore.
+La lettura restituisce le quantità come testo. Le aggiunte ripetute conservano le voci e le quantità già presenti. La modifica esplicita usa l’UUID del prodotto. Le scritture passano da un blocco per lista. Se una scrittura non viene confermata, rileggi la lista prima di riprovare.
 
-Il backend di Oltrarno usa un POST JSON con `Authorization: Bearer <token del backend>`. Le azioni sono `liste`, `leggi`, `aggiungi`, `modifica` e `rimuovi`. Le azioni dopo `liste` richiedono `listId`. Le scritture richiedono `nome`. Aggiunta e modifica accettano `quantita` e `nota` come testo. Modifica e rimozione accettano `precedente`. Il seguente payload aggiunge due pacchi di caffè.
+Il backend usa un POST JSON su `/functions/v1/bring-connect/api/v1` con il token tecnico Bearer. Il ruolo `oltrarno-strength` attualmente è privo di accesso a CASA. Le eventuali integrazioni dei clienti richiedono liste dedicate.
 
 ```json
 {
-  "azione": "aggiungi",
-  "listId": "12345678-1000-4000-8000-000000000001",
-  "nome": "Caffè",
-  "quantita": "2 pacchi"
+  "operation": "bring_add_items",
+  "arguments": {
+    "items": [{ "name": "Caffè", "quantity": "2 pacchi" }]
+  }
 }
 ```
 
@@ -43,7 +43,7 @@ Eseguire i test in locale prima della revisione prevista da `AGENTS.md`.
 
 ```sh
 deno check --config supabase/functions/deno.json supabase/functions/ricettario-mcp/index.ts supabase/functions/bring-connect/index.ts
-deno test --allow-env --config supabase/functions/deno.json tests/mcp_edge_test.ts
+deno test --allow-env --config supabase/functions/deno.json tests/mcp_edge_test.ts tests/bring_connect_test.ts
 npm test
 npm run build
 ```
@@ -53,11 +53,10 @@ Dopo l’approvazione del rilascio:
 1. Verificare backup e ripristino secondo il [runbook esistente](RELEASE_RUNBOOK.md). Applicare la migrazione MCP al progetto `il-mio-ricettario`. Distribuire la pagina `/mcp-consent.html` con il workflow Pages esistente.
 2. In Supabase Auth configurare il sito `https://ricette.oltrarnocollection.it` e il percorso di consenso `/mcp-consent.html`. Abilitare OAuth Server con registrazione dinamica disabilitata. Registrare due client pubblici distinti, con PKCE e callback `https://claude.ai/api/mcp/auth_callback`. Usare un account editoriale confermato con accesso email/password. Il progetto aveva un editore con diritto di pubblicazione e nessun account confermato con password al momento della verifica.
 3. Impostare la coppia utente e client per ciascun connettore in `private.mcp_grants` usando gli UUID effettivi. La tabella è accessibile solo agli amministratori. Le regole RLS e la funzione controllano la coppia a ogni richiesta OAuth. La revoca immediata passa dalla rimozione della singola riga e il grant si può revocare anche in Supabase Auth. Dopo un ripristino su un altro progetto, registrare di nuovo i client e aggiornare i loro UUID nelle righe ripristinate.
-4. Inserire `BRING_EMAIL`, `BRING_PASSWORD`, `BRING_CLAUDE_LIST_IDS` e, per il gestionale, `BRING_OLTRARNO_LIST_IDS` nei secret Edge. Le liste sono UUID separati da virgola. Generare una credenziale casuale di 32 byte in esadecimale per il backend Oltrarno. Conservare il valore solo nei secret del backend chiamante e impostare il suo SHA-256 esadecimale in `BRING_OLTRARNO_TOKEN_SHA256` nel progetto Ricettario. Le chiavi Supabase di servizio sono disponibili solo nella funzione. Nel sito compare esclusivamente la chiave pubblicabile. I token OAuth vengono gestiti da Claude e Supabase.
-5. Distribuire `ricettario-mcp` e `bring-connect` con la CLI dal repository. La funzione gestisce i propri controlli e restituisce il documento di discovery anche prima del login. Impostare `MCP_PUBLIC_ORIGIN` sull’origine Supabase del progetto se il runtime usa un URL interno.
-6. In Claude, aggiungere ciascun URL completo come connettore personalizzato. Selezionare **Use your own OAuth client** e inserire l’ID pubblico associato. Verificare il consenso, l’elenco dei tool, il rifiuto incrociato dei token e le operazioni su una ricetta e su una lista di prova. Claude Free consente un solo connettore personalizzato. [Configurazione Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) · [OAuth MCP in Supabase](https://supabase.com/docs/guides/auth/oauth-server/mcp-authentication)
+4. Per Bring Connect, la migrazione `20261204160532_bring_connect_oauth_isolated_store.sql` è già registrata in produzione. La funzione legge la coppia Bring da Vault oppure dai segreti Edge `BRING_CONNECT_EMAIL` e `BRING_CONNECT_PASSWORD`. Su un nuovo progetto di prova, configura segreti e autorizzazioni per le sole liste di prova. Usa `BRING_CONNECT_ORIGIN` se l’origine pubblica differisce dall’URL Supabase del runtime.
+5. Il rilascio del sorgente già distribuito non richiede un nuovo deploy né la riapplicazione della migrazione di Bring Connect. Verifica autenticazione e lettura in produzione, poi prova scritture e rinnovo esclusivamente in un ambiente isolato. I connettori editoriali e le autorizzazioni esistenti seguono il proprio runbook. [Antonino MCP](ANTONINO-MCP.md)
 
-Il branch separato di Antonino contiene una proposta di workflow editoriale con un proprio accesso OAuth. Le migrazioni relative a quel candidato richiedono riconciliazione se si decide di introdurre anche quel workflow. Il prototipo Bring Web-to-App usa l’importazione da URL pubblico, un flusso distinto dalla gestione di liste esistenti.
+La PR #25 riguarda l’importazione di ricette Web-to-App. La sua Edge Function `bring-shopping` e il relativo pulsante di importazione sono separati dal servizio MCP che gestisce liste esistenti. [PR #25](https://github.com/TommasoOltrarnoCollection/il-mio-ricettario/pull/25)
 
 ## Piano e utilizzo verificati il 4 dicembre 2026
 
