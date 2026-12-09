@@ -61,17 +61,24 @@ const editorial = z.object({
   })).max(50).optional(),
   photos: z.array(photo).max(20).optional(),
 });
+export const editorialDraft = editorial.extend({ slug });
 const patch = editorial.partial().extend({ it: localized.partial().optional(), en: english.partial().optional() })
   .refine((value) => Object.keys(value).length > 0, "Indica almeno un campo.");
+export const editorialPatch = patch;
 const detail =
   "id,slug,category,status,base_yield,yield_unit,difficulty,metadata,revision,recipe_texts(locale,title,description,translated_markdown,translation_state,sections),recipe_ingredients(ordinal,text_it,text_en,group_it,group_en,quantity,unit,scalable),recipe_links!recipe_links_recipe_id_fkey(ordinal,target_recipe_id,target_title_it),recipe_photos(object_path,provenance,alt_it,alt_en,ordinal)";
 const editInput = { id: uuid, revision: z.number().int().positive(), requestId: uuid };
 const readOnly = { readOnlyHint: true, openWorldHint: false };
-const photoTypes = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
-const maxImage = 1024 * 1024;
+export const photoTypes = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
+export const maxImage = 1024 * 1024;
 
-function check(error: { code?: string } | null) {
+function check(error: { code?: string; message?: string } | null) {
   if (!error) return;
+  if (error.code === "42501" && error.message?.includes("lab recipe must be prepared")) {
+    throw new ToolError(
+      "Ricetta del laboratorio: prima conferma_ricetta e prepara_ricetta_definitiva sulla revisione attuale.",
+    );
+  }
   if (error.code === "PT409") throw new ToolError("Revisione in conflitto. Rileggi la ricetta prima di aggiornare.");
   if (error.code === "42501") throw new ToolError("Permesso editoriale insufficiente.");
   if (error.code === "23505") throw new ToolError("Esiste già una ricetta o una voce con lo stesso identificativo.");
@@ -187,7 +194,7 @@ export function registerRicettario(server: McpServer, db: Database) {
     "crea_bozza",
     {
       description: "Crea una bozza. Usa lo stesso requestId per ritentare la stessa scrittura.",
-      inputSchema: z.object({ documento: editorial.extend({ slug }), requestId: uuid }),
+      inputSchema: z.object({ documento: editorialDraft, requestId: uuid }),
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     safeTool(async ({ documento, requestId }) => {
@@ -231,7 +238,7 @@ export function registerRicettario(server: McpServer, db: Database) {
 
   server.registerTool("pubblica_ricetta", {
     description:
-      "Pubblica una ricetta con revisione obbligatoria. Richiede metodo di preparazione bilingue e traduzione inglese revisionata. Chiedi conferma esplicita all’utente.",
+      "Pubblica una ricetta con revisione obbligatoria. Richiede metodo di preparazione bilingue e traduzione inglese revisionata. Per le ricette del laboratorio serve prima prepara_ricetta_definitiva sulla stessa revisione. Chiedi conferma esplicita all’utente.",
     inputSchema: z.object(editInput),
     annotations: { destructiveHint: true, idempotentHint: true },
   }, safeTool((input) => edit(db, input, {}, true)));
@@ -375,7 +382,7 @@ export function registerRicettario(server: McpServer, db: Database) {
   );
 }
 
-function matchesImage(bytes: Uint8Array, mime: keyof typeof photoTypes) {
+export function matchesImage(bytes: Uint8Array, mime: keyof typeof photoTypes) {
   const signature = new TextDecoder().decode(bytes.subarray(0, 32));
   switch (mime) {
     case "image/jpeg":
