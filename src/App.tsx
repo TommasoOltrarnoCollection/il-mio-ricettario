@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { categories, loadCatalog, type Catalog, type Language } from './data';
+import { fallbackTaxonomy, loadCatalog, type Catalog, type Language } from './data';
 import { CategoriesPage, CollectionPage, HomePage, Shell } from './design';
 import { Kitchen, RecipeDetail, TimerNotice, Timers, useCookbook, useRunningTimers } from './cooking';
 import { OfflineTools } from './pwa/OfflineTools';
@@ -27,6 +27,7 @@ export function App() {
   const it = lang === 'it';
   const {page, key, step} = parseRoute(hash);
   const recipes = catalog?.recipes ?? [];
+  const taxonomy = catalog?.taxonomy ?? fallbackTaxonomy;
   const recipe = recipes.find(item => item.id === key || item.slug === key);
 
   useEffect(() => {
@@ -87,8 +88,8 @@ export function App() {
       <button className="action primary" onClick={() => {setFailed(false); setAttempt(n => n + 1);}}>{it ? 'Riprova' : 'Retry'}</button></section>;
     if (!catalog) return <p className="page-wrap" role="status">{it ? 'Caricamento del ricettario…' : 'Loading the recipe book…'}</p>;
     if (page === 'home') return <HomePage recipes={recipes} lang={lang}/>;
-    if (page === 'categories') return <CategoriesPage recipes={recipes} categories={categories} lang={lang}/>;
-    if (page === 'archive' || page === 'search' || page === 'favorites') return <CollectionPage page={page} lang={lang} recipes={recipes} categories={categories} favorites={favorites} onToggleFavorite={toggleFavorite} categoryKey={page === 'archive' ? key : undefined} query={page === 'search' ? key : undefined}/>;
+    if (page === 'categories') return <CategoriesPage recipes={recipes} taxonomy={taxonomy} lang={lang}/>;
+    if (page === 'archive' || page === 'search' || page === 'favorites') return <CollectionPage page={page} lang={lang} recipes={recipes} taxonomy={taxonomy} favorites={favorites} onToggleFavorite={toggleFavorite} categoryKey={page === 'archive' ? key : undefined} query={page === 'search' ? key : undefined}/>;
     if (recipe && page === 'recipe') return <RecipeDetail key={recipe.id} recipe={recipe} recipes={recipes} lang={lang} backHref={listing.current}/>;
     if (recipe && page === 'kitchen') return <Kitchen key={recipe.id} recipe={recipe} lang={lang} part={step}/>;
     return <section className="page-wrap"><h1>{it ? 'Pagina non trovata' : 'Page not found'}</h1><a className="action secondary" href="#archive">{it ? 'Vai all’archivio' : 'Browse the archive'}</a></section>;
