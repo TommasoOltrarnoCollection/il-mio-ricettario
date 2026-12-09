@@ -31,7 +31,8 @@ test.describe('Laboratorio privato', () => {
 
   async function mock(page: Page, {owner = true} = {}) {
     const seen: {url: string; auth: string | null; body: unknown}[] = [];
-    await page.route(`${project}/**`, async (route) => {
+    // Context-level routing also covers pages controlled by the public service worker (WebKit).
+    await page.context().route(`${project}/**`, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       const body = request.postData() ? JSON.parse(request.postData()!) : null;
@@ -79,6 +80,8 @@ test.describe('Laboratorio privato', () => {
     await page.getByLabel('Password').fill('sbagliata');
     await page.getByRole('button', {name: 'Accedi'}).click();
     await expect(page.getByText('Accesso non riuscito. Controlla email e password.')).toBeVisible();
+    // L'errore deve venire dalla risposta simulata, non da una richiesta sfuggita alla simulazione.
+    expect(seen.some(entry => entry.url.includes('/auth/v1/token'))).toBe(true);
 
     await page.getByLabel('Password').fill('corretta');
     await page.getByRole('button', {name: 'Accedi'}).click();
