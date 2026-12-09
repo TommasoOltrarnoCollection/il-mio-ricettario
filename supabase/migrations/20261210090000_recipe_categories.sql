@@ -79,7 +79,7 @@ create table private.category_operations (
   unique (actor_id, request_id)
 );
 create table private.category_audit (
-  id bigint generated always as identity primary key,
+  id uuid primary key default gen_random_uuid(),
   operation_id uuid references private.category_operations(id),
   actor_id uuid,
   category_id uuid,
