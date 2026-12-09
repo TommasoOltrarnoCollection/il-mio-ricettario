@@ -19,19 +19,24 @@ bash "$tools_dir/db_backup.sh" "$work/db"
 python3 "$tools_dir/storage_archive.py" backup "$work/objects"
 python3 "$tools_dir/storage_archive.py" verify "$work/objects"
 # During the write freeze the SQL metadata and the independent Storage API must
-# agree, including for a fresh project that does not yet have a photo bucket.
+# agree for both photo buckets, including on a project that predates either bucket.
 psql --dbname="$RECIPE_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -c \
-  "select json_build_object('bucket_exists',exists(select from storage.buckets where id='recipe-photos'),
-    'objects',coalesce((select json_agg(name order by name) from storage.objects where bucket_id='recipe-photos'),'[]'))" \
+  "select json_object_agg(b.id, json_build_object('exists',exists(select from storage.buckets where id=b.id),
+    'objects',coalesce((select json_agg(name order by name) from storage.objects where bucket_id=b.id),'[]')))
+     from unnest(array['recipe-photos','recipe-lab-photos']) as b(id)" \
   > "$work/storage-inventory.json"
-python3 - "$work" <<'PY'
+python3 - "$work" "$tools_dir" <<'PY'
 import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+from storage_archive import bucket_sections
 inventory = json.loads((root / "storage-inventory.json").read_text())
-manifest = json.loads((root / "objects/manifest.json").read_text())
-if (inventory["bucket_exists"] != manifest["bucket_exists"] or
-        sorted(inventory["objects"]) != sorted(row["name"] for row in manifest["objects"])):
+sections = bucket_sections(json.loads((root / "objects/manifest.json").read_text()))
+if sorted(inventory) != sorted(sections) or any(
+        inventory[bucket]["exists"] != section["exists"] or
+        sorted(inventory[bucket]["objects"]) != sorted(row["name"] for row in section["objects"])
+        for bucket, section in sections.items()):
     sys.exit("database and Storage object inventories differ")
 PY
 (cd "$work/db" && shasum -a 256 -c database.sha256)

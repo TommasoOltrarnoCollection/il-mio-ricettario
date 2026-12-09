@@ -35,7 +35,7 @@ export interface LabHistory {
   prove: LabTrial[]
   note: { id: string; body: string; trial_id: string | null; recipe_revision: number; created_at: string }[]
   foto_prove: { id: string; trial_id: string; object_path: string; caption: string }[]
-  eventi: { id: number; event: string; from_state: string | null; to_state: string | null; recipe_revision: number; recorded_at: string; detail: Record<string, unknown> }[]
+  eventi: { id: string; event: string; from_state: string | null; to_state: string | null; recipe_revision: number; recorded_at: string; detail: Record<string, unknown> }[]
 }
 
 export class LabError extends Error {

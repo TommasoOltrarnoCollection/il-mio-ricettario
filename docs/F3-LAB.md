@@ -67,6 +67,8 @@ Regole applicate dal database: una nuova prova su `da_riprovare` o `da_revisiona
 | Migrazione, ripristino (`supabase/rollback/…_down.sql`), test esistenti, nuova applicazione | superato; il ripristino si rifiuta se il laboratorio contiene dati |
 | `tests/mcp_lab_test.ts` + `tests/mcp_edge_test.ts` (Deno 2.1.4, lock invariato) | 6/6 |
 | `e2e/lab.spec.ts` in Chrome: desktop e viste iPhone 390×844 e iPad 820×1180 | 9/9 |
+| Backup e ripristino (`tools/backup_bundle.sh`, `tools/restore_local.sh`, `tools/storage_archive.py`): le tabelle del laboratorio e il bucket `recipe-lab-photos` entrano nel backup; `tests/full_stack.py` crea una ricetta del laboratorio con prova, nota e foto e ne verifica il ripristino e la riservatezza (job `supabase-local`) | CI |
+| `tests/test_storage_archive.py`: due bucket, manifest v3, lettura dei backup v1 e v2 già esistenti | superato |
 | lint, typecheck, unit test (incluso `mapLab.test.ts`), `check-pages.mjs` esteso, `test:published` | superati |
 
 Limiti: WebKit non installabile nel contenitore di prova, quindi iPhone e iPad sono stati simulati con Chrome; la CI del repository li esegue con WebKit. `install.desktop.spec.ts`, il test offline di `pwa-accessibility.spec.ts` e `rollback.mjs` falliscono nello stesso modo anche sul codice di partenza in quel contenitore (limite dell'ambiente, non regressione).
@@ -81,5 +83,7 @@ Limiti: WebKit non installabile nel contenitore di prova, quindi iPhone e iPad s
 6. Funzione: `supabase functions deploy antonino` dal commit candidato.
 7. Pages: workflow `release-pages` con SHA candidato e impronta del worker.
 8. Collaudo reale innocuo: da Claude, ricetta «Collaudo laboratorio» → prova → nota → archiviazione; pagina da iPhone e iPad; lettura anonima REST della ricetta vuota; poi aggiornare le istruzioni di Antonino (con OK).
+
+Il backup del punto 2 è fatto prima della migrazione, quindi è nel formato senza laboratorio; dal rilascio in poi gli stessi strumenti salvano anche le tabelle e le foto del laboratorio (manifest v3) e leggono ancora i backup precedenti. Gli eventi del laboratorio usano id uuid, così un ripristino solo dati non lascia contatori disallineati.
 
 Ripristino: funzione `antonino` dal commit 4edefbc; Pages con la versione precedente (RUNBOOK); database con `supabase/rollback/20261210120000_recipe_lab_down.sql` se il laboratorio è vuoto, altrimenti dal backup del punto 2.

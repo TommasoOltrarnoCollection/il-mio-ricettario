@@ -193,11 +193,59 @@ def create():
     status, _ = save(altered, publisher_token, revision=1)
     require(status == 403, f"original source was mutable: HTTP {status}")
     require(sql("select count(*) from private.recipe_versions") == "3", "revision log mismatch")
+    lab = create_lab(publisher, publisher_token, second_token)
     with open(os.environ["LOCAL_TEST_STATE"], "w", encoding="utf-8") as out:
         json.dump({"recipe_id": rid, "author_id": author, "publisher_id": publisher,
                    "second_author_id": second_author,
-                   "photo_path": path, "sha256": hashlib.sha256(PNG).hexdigest()}, out)
-    print("PASS: local Auth identity, least privilege, draft, publish, Storage visibility, versions")
+                   "photo_path": path, "sha256": hashlib.sha256(PNG).hexdigest(), "lab": lab}, out)
+    print("PASS: local Auth identity, least privilege, draft, publish, Storage visibility, versions, lab")
+
+
+def rpc(name, token, body):
+    return http("/rest/v1/rpc/" + name, token=token, method="POST", body=body)
+
+
+def create_lab(owner, owner_token, other_token):
+    """F3: a private lab recipe with a trial, a note and a trial photo must survive backup and restore."""
+    sql(f"insert into private.recipe_lab_owners(user_id) values ('{owner}')")
+    # A lab draft needs neither photo nor English translation.
+    document = {"slug": "local-lab-test", "category": "contorni", "base_yield": 2, "yield_unit": "porzioni",
+                "it": {"title": "Prova laboratorio", "sections": [
+                    {"level": 2, "heading": "Preparazione", "raw": "## Preparazione\nCuocere a 180 °C per 10 minuti."}]},
+                "ingredients": [{"ordinal": 0, "text_it": "Zucchina – 1 pz", "quantity": 1, "unit": "pz",
+                                 "scalable": True}]}
+    status, created = rpc("lab_create", owner_token, {"p_document": document, "p_request_id": str(uuid.uuid4())})
+    require(status == 200, f"lab create failed: {status} {created!r}")
+    lab_id = created[0]["recipe_id"]
+    status, trial = rpc("lab_record_trial", owner_token, {"p_id": lab_id, "p_request_id": str(uuid.uuid4()),
+        "p_trial": {"tried_on": "2026-12-09", "rating": 4, "outcome": "Buona", "problems": "Poco sale"}})
+    require(status == 200, f"lab trial failed: {status} {trial!r}")
+    trial_id = trial[0]["trial_id"]
+    status, note = rpc("lab_add_note", owner_token, {"p_id": lab_id, "p_body": "Aumentare il sale",
+                                                     "p_trial_id": trial_id, "p_request_id": str(uuid.uuid4())})
+    require(status == 200, f"lab note failed: {status} {note!r}")
+    status, folder = rpc("lab_photo_folder", owner_token, {})
+    require(status == 200, f"lab folder failed: {status} {folder!r}")
+    request_id = str(uuid.uuid4())
+    path = f"{folder}/lab/{lab_id}/{trial_id}/{request_id}-{hashlib.sha256(PNG).hexdigest()[:20]}.png"
+    status, response = http("/storage/v1/object/recipe-lab-photos/" + path, token=owner_token,
+                            method="POST", body=PNG, content_type="image/png")
+    require(status in (200, 201), f"lab photo upload failed: {status} {response!r}")
+    status, photo = rpc("lab_add_trial_photo", owner_token, {"p_trial_id": trial_id, "p_object_path": path,
+                                                             "p_caption": "Risultato", "p_request_id": request_id})
+    require(status == 200, f"lab photo registration failed: {status} {photo!r}")
+    check_lab_privacy(lab_id, path, other_token)
+    return {"id": lab_id, "trial_id": trial_id, "photo_path": path}
+
+
+def check_lab_privacy(lab_id, path, other_token):
+    for session in (None, other_token):
+        status, rows = http(f"/rest/v1/recipes?select=id&id=eq.{lab_id}", token=session)
+        require(status == 200 and rows == [], "lab recipe visible to a non-owner")
+        status, _ = http("/storage/v1/object/authenticated/recipe-lab-photos/" + path, token=session)
+        require(status >= 400, "lab photo visible to a non-owner")
+    status, _ = rpc("lab_list", other_token, {"p_include_closed": True})
+    require(status >= 400, f"non-owner listed the lab: HTTP {status}")
 
 
 def restored():
@@ -209,7 +257,7 @@ def restored():
     status, response = http("/rest/v1/recipes?select=id,revision,status", token=token)
     require(status == 200 and len(response) == 1 and response[0]["id"] == state["recipe_id"], "recipe restore mismatch")
     require(sql("select count(*) from private.recipe_authors") == "3", "author ACL rows not restored")
-    require(sql("select count(*) from private.recipe_versions") == "3", "version history not restored")
+    require(sql("select count(*) from private.recipe_versions") == "4", "version history not restored")
     require(sql("select count(*) from private.recipe_sources") == "1", "immutable source not restored")
     require(sql("select count(*) from pg_policies where schemaname='public' and tablename='recipes'") == "1", "RLS policy missing")
     status, rows = http("/rest/v1/recipes?select=id")
@@ -224,7 +272,15 @@ def restored():
     require(status == 200 and hashlib.sha256(blob).hexdigest() == state["sha256"], "photo byte restore mismatch")
     status, _ = http("/rest/v1/recipes", token=token, method="POST", body=recipe())
     require(status >= 400, "restored ACL allowed direct write")
-    print("PASS: restored Auth login, UUIDs, roles, versions, RLS, photo bytes and access")
+    lab = state["lab"]
+    owner_token = login(PUBLISHER_EMAIL)
+    status, history = rpc("lab_history", owner_token, {"p_id": lab["id"]})
+    require(status == 200 and [t["id"] for t in history["prove"]] == [lab["trial_id"]]
+            and len(history["note"]) == 1 and len(history["foto_prove"]) == 1, "lab history not restored")
+    status, blob = http("/storage/v1/object/authenticated/recipe-lab-photos/" + lab["photo_path"], token=owner_token)
+    require(status == 200 and blob == PNG, f"lab photo byte restore mismatch: {status}")
+    check_lab_privacy(lab["id"], lab["photo_path"], login(SECOND_AUTHOR_EMAIL))
+    print("PASS: restored Auth login, UUIDs, roles, versions, RLS, photo bytes, lab and access")
 
 
 if __name__ == "__main__":

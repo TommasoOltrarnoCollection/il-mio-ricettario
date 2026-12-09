@@ -98,8 +98,9 @@ create table private.recipe_lab_photos (
 );
 
 -- Registro di ogni passaggio di stato e di ogni nuova revisione.
+-- uuid rather than identity: a data-only restore does not carry sequence state.
 create table private.recipe_lab_events (
-  id bigint generated always as identity primary key,
+  id uuid primary key default gen_random_uuid(),
   recipe_id uuid not null references private.recipe_lab(recipe_id) on delete restrict,
   recipe_revision integer not null,
   event text not null check (event in ('creata','revisione','stato','prova','nota','foto','ripristino')),
@@ -107,9 +108,10 @@ create table private.recipe_lab_events (
   to_state text,
   detail jsonb not null default '{}'::jsonb,
   actor_id uuid,
-  recorded_at timestamptz not null default now()
+  -- clock_timestamp keeps several events of one transaction in order.
+  recorded_at timestamptz not null default clock_timestamp()
 );
-create index recipe_lab_events_recipe_idx on private.recipe_lab_events(recipe_id, id);
+create index recipe_lab_events_recipe_idx on private.recipe_lab_events(recipe_id, recorded_at);
 
 alter table private.recipe_lab enable row level security;
 alter table private.recipe_lab_trials enable row level security;
@@ -459,7 +461,7 @@ begin
       from private.recipe_lab_notes n where n.recipe_id = p_id), '[]'::jsonb),
     'foto_prove', coalesce((select jsonb_agg(to_jsonb(f) - array['created_by','request_id'] order by f.created_at)
       from private.recipe_lab_photos f where f.recipe_id = p_id), '[]'::jsonb),
-    'eventi', coalesce((select jsonb_agg(to_jsonb(e) - 'actor_id' order by e.id)
+    'eventi', coalesce((select jsonb_agg(to_jsonb(e) - 'actor_id' order by e.recorded_at, e.id)
       from private.recipe_lab_events e where e.recipe_id = p_id), '[]'::jsonb),
     'revisioni', coalesce((select jsonb_agg(jsonb_build_object('revision', v.revision, 'recorded_at', v.recorded_at)
       order by v.revision) from private.recipe_versions v where v.recipe_id = p_id), '[]'::jsonb));

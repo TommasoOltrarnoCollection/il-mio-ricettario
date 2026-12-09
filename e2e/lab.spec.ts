@@ -26,7 +26,7 @@ test.describe('Laboratorio privato', () => {
       rating: 3, outcome: 'Un po’ secca', ingredient_changes: '', quantities_used: 'Farina 210 g', actual_times: '45 min',
       actual_temperatures: '170 °C', problems: 'Bordi scuri', next_changes: 'Ridurre a 160 °C', created_at: '2026-12-08T18:00:00Z'}],
     note: [], foto_prove: [],
-    eventi: [{id: 1, event: 'creata', from_state: null, to_state: 'da_provare', recipe_revision: 1, recorded_at: '2026-12-08T10:00:00Z', detail: {}}],
+    eventi: [{id: 'aaaaaaaa-0000-4000-8000-0000000000e1', event: 'creata', from_state: null, to_state: 'da_provare', recipe_revision: 1, recorded_at: '2026-12-08T10:00:00Z', detail: {}}],
   };
 
   async function mock(page: Page, {owner = true} = {}) {
