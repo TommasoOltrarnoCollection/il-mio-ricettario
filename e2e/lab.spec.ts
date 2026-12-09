@@ -29,42 +29,76 @@ test.describe('Laboratorio privato', () => {
     eventi: [{id: 'aaaaaaaa-0000-4000-8000-0000000000e1', event: 'creata', from_state: null, to_state: 'da_provare', recipe_revision: 1, recorded_at: '2026-12-08T10:00:00Z', detail: {}}],
   };
 
+  type Seen = {url: string; auth: string | null; body: unknown};
+  type Body = {password?: string; refresh_token?: string; p_include_closed?: boolean;
+    p_trial?: {tried_on?: string; rating?: number; outcome?: string}};
+  type Reply = {status: number; json: unknown};
+
+  function answer(pathname: string, body: Body | null, owner: boolean): Reply {
+    const ok = (json: unknown): Reply => ({status: 200, json});
+    if (pathname === '/auth/v1/token') {
+      if (body?.password === 'corretta' || body?.refresh_token) {
+        return ok({access_token: 'synthetic-access', refresh_token: 'synthetic-refresh', expires_in: 3600});
+      }
+      return {status: 400, json: {message: 'Invalid login credentials'}};
+    }
+    if (pathname === '/auth/v1/logout') return {status: 204, json: null};
+    if (!owner) return {status: 403, json: {code: '42501', message: 'lab owner permission required'}};
+    if (pathname === '/rest/v1/rpc/lab_list') {
+      return ok(body?.p_include_closed ? [] : [{recipe_id: id, slug: row.slug, title: 'Torta di prova sintetica',
+        category: 'dessert', state: 'in_sperimentazione', revision: 2, trials: 1, last_tried_on: '2026-12-08',
+        last_rating: 3, best_rating: 3, has_photo: false, updated_at: '2026-12-09T10:00:00Z'}]);
+    }
+    if (pathname === '/rest/v1/recipes') return ok(row);
+    if (pathname === '/rest/v1/rpc/lab_history') return ok(history);
+    if (pathname === '/rest/v1/rpc/lab_record_trial') {
+      history.prove.push({...history.prove[0], id: 'bbbbbbbb-0000-4000-8000-000000000002', trial_number: 2,
+        recipe_revision: 2, tried_on: body?.p_trial?.tried_on ?? '', rating: body?.p_trial?.rating ?? 0, outcome: body?.p_trial?.outcome ?? '',
+        problems: '', next_changes: '', quantities_used: '', actual_times: '', actual_temperatures: ''});
+      return ok([{trial_id: 'x', trial_number: 2, recipe_revision: 2, state: 'in_sperimentazione'}]);
+    }
+    return {status: 404, json: {}};
+  }
+
   async function mock(page: Page, {owner = true} = {}) {
-    const seen: {url: string; auth: string | null; body: unknown}[] = [];
-    // Context-level routing also covers pages controlled by the public service worker (WebKit).
+    const seen: Seen[] = [];
     await page.context().route(`${project}/**`, async (route) => {
       const request = route.request();
-      const url = new URL(request.url());
       const body = request.postData() ? JSON.parse(request.postData()!) : null;
       seen.push({url: request.url(), auth: await request.headerValue('authorization'), body});
-      if (url.pathname === '/auth/v1/token') {
-        if (body?.password === 'corretta' || body?.refresh_token) {
-          return route.fulfill({json: {access_token: 'synthetic-access', refresh_token: 'synthetic-refresh', expires_in: 3600}});
-        }
-        return route.fulfill({status: 400, json: {message: 'Invalid login credentials'}});
-      }
-      if (url.pathname === '/auth/v1/logout') return route.fulfill({status: 204});
-      if (!owner) return route.fulfill({status: 403, json: {code: '42501', message: 'lab owner permission required'}});
-      if (url.pathname === '/rest/v1/rpc/lab_list') {
-        return route.fulfill({json: body.p_include_closed ? [] : [{recipe_id: id, slug: row.slug, title: 'Torta di prova sintetica',
-          category: 'dessert', state: 'in_sperimentazione', revision: 2, trials: 1, last_tried_on: '2026-12-08',
-          last_rating: 3, best_rating: 3, has_photo: false, updated_at: '2026-12-09T10:00:00Z'}]});
-      }
-      if (url.pathname === '/rest/v1/recipes') return route.fulfill({json: row});
-      if (url.pathname === '/rest/v1/rpc/lab_history') return route.fulfill({json: history});
-      if (url.pathname === '/rest/v1/rpc/lab_record_trial') {
-        history.prove.push({...history.prove[0], id: 'bbbbbbbb-0000-4000-8000-000000000002', trial_number: 2,
-          recipe_revision: 2, tried_on: body.p_trial.tried_on, rating: body.p_trial.rating, outcome: body.p_trial.outcome ?? '',
-          problems: '', next_changes: '', quantities_used: '', actual_times: '', actual_temperatures: ''});
-        return route.fulfill({json: [{trial_id: 'x', trial_number: 2, recipe_revision: 2, state: 'in_sperimentazione'}]});
-      }
-      return route.fulfill({status: 404, json: {}});
+      const reply = answer(new URL(request.url()).pathname, body, owner);
+      return route.fulfill(reply.status === 204 ? {status: 204} : reply);
     });
     return seen;
   }
 
+  // In WebKit, Playwright cannot route requests of a page controlled by a service worker,
+  // even when the worker does not answer them. With the public worker active the
+  // simulated Supabase is reached through the page's own fetch instead.
+  async function mockInPage(page: Page) {
+    const seen: Seen[] = [];
+    await page.exposeFunction('__labSupabase', (url: string, auth: string | null, text: string | null): Reply => {
+      const body = text ? JSON.parse(text) : null;
+      seen.push({url, auth, body});
+      return answer(new URL(url).pathname, body, true);
+    });
+    await page.addInitScript(base => {
+      const original = window.fetch.bind(window);
+      type Bridge = (u: string, a: string | null, b: string | null) => Promise<{status: number; json: unknown}>;
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (!url.startsWith(base + '/')) return original(input, init);
+        const auth = new Headers(init?.headers).get('authorization');
+        const reply = await (window as unknown as {__labSupabase: Bridge}).__labSupabase(url, auth, typeof init?.body === 'string' ? init.body : null);
+        return reply.status === 204 ? new Response(null, {status: 204})
+          : new Response(JSON.stringify(reply.json), {status: reply.status, headers: {'content-type': 'application/json'}});
+      };
+    }, project);
+    return seen;
+  }
+
   test('richiede l’accesso, non è indicizzabile e non usa la cache della PWA', async ({page}) => {
-    const seen = await mock(page);
+    const seen = await mockInPage(page);
     // Il service worker del sito pubblico è già attivo quando si apre il laboratorio.
     await page.goto('./');
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
