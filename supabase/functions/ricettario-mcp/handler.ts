@@ -1,12 +1,14 @@
 import { Buffer } from "node:buffer";
 import { z } from "zod";
 import { categories, formatIngredientQuantity } from "../../../src/data/model.ts";
+import { categoryTree, registerCategories, subtreeSlugs } from "./categories.ts";
 import { mapPublishedRow } from "../../../src/data/published.ts";
 import { type Database, message, safeTool, ToolError } from "../_shared/mcp.ts";
 import type { McpServer } from "@modelcontextprotocol/server";
 
 const uuid = z.uuid();
-const category = z.enum(categories.map(({ id }) => id));
+// Categories are dynamic (F2): the database validates the slug, former slugs included.
+const category = z.string().max(80).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const slug = z.string().max(200).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const locale = z.enum(["it", "en"]).default("it");
 const section = z.object({
@@ -75,6 +77,7 @@ function check(error: { code?: string } | null) {
   if (error.code === "PT409") throw new ToolError("Revisione in conflitto. Rileggi la ricetta prima di aggiornare.");
   if (error.code === "42501") throw new ToolError("Permesso editoriale insufficiente.");
   if (error.code === "23505") throw new ToolError("Esiste già una ricetta o una voce con lo stesso identificativo.");
+  if (error.code === "23503") throw new ToolError("Categoria inesistente o archiviata. Consulta struttura_categorie.");
   throw new ToolError("Verifica i dati, le fotografie e i requisiti di pubblicazione bilingue.");
 }
 
@@ -116,7 +119,8 @@ export function registerRicettario(server: McpServer, db: Database) {
     "ricerca_ricette",
     {
       description:
-        "Cerca per termini in titoli, descrizioni e ingredienti in italiano e inglese. Filtra per categoria e stato.",
+        "Cerca per termini in titoli, descrizioni e ingredienti in italiano e inglese. Filtra per categoria " +
+        "(sottocategorie incluse) e stato.",
       inputSchema: z.object({
         query: z.string().trim().max(120).default(""),
         categoria: category.optional(),
@@ -130,13 +134,15 @@ export function registerRicettario(server: McpServer, db: Database) {
       let cursor = dopo;
       const terms = normalized(query).split(/\s+/).filter(Boolean);
       const results = [];
+      const tree = categoria ? await categoryTree(db) : null;
+      const inCategory = categoria ? (tree ? subtreeSlugs(tree.categories, categoria) : [categoria]) : null;
       // Filter on both localized rows before paginating matches.
       while (results.length <= limite) {
         let search = db.from("recipes").select(
           "id,slug,category,status,revision,recipe_texts(locale,title,description),recipe_ingredients(text_it,text_en)",
         )
           .order("id").limit(100);
-        if (categoria) search = search.eq("category", categoria);
+        if (inCategory) search = search.in("category", inCategory);
         if (stato) search = search.eq("status", stato);
         if (cursor) search = search.gt("id", cursor);
         const { data, error } = await search;
@@ -238,10 +244,17 @@ export function registerRicettario(server: McpServer, db: Database) {
 
   server.registerTool("categorie_ricette", {
     description:
-      "Elenca le categorie editoriali con nomi italiano e inglese. Imposta una categoria con modifica_ricetta.",
+      "Elenca le categorie attive con slug, nomi italiano e inglese e percorso. Imposta la categoria di una " +
+      "ricetta con modifica_ricetta (campo category = slug). Per la gestione completa usa struttura_categorie.",
     inputSchema: z.object({}),
     annotations: readOnly,
-  }, () => message(categories));
+  }, safeTool(async () => {
+    const tree = await categoryTree(db);
+    if (!tree) return message(categories);
+    return message(tree.categories.filter((item) => !item.archived_at).map((item) => ({
+      id: item.slug, it: item.name_it, en: item.name_en, percorso: item.path, pubblica: item.public,
+    })));
+  }));
 
   server.registerTool(
     "calcola_porzione",
@@ -374,6 +387,8 @@ export function registerRicettario(server: McpServer, db: Database) {
     }),
   );
 }
+
+export { registerCategories };
 
 function matchesImage(bytes: Uint8Array, mime: keyof typeof photoTypes) {
   const signature = new TextDecoder().decode(bytes.subarray(0, 32));

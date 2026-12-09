@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
-import { loadPublished, publicConfig, readPhoto } from './catalog'
+import { loadPublished as loadWithTaxonomy, publicConfig, readPhoto } from './catalog'
 import { demoRecipes } from './demo'
 import { formatIngredientQuantity, scaledMoldServings, searchRecipes, yieldLabel } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
 
 const config = {url: 'https://example.invalid', key: 'sb_publishable_example'}
+// These tests predate dynamic categories: the categories table answers 404 as
+// before the migration, so each mock still sees only the recipe requests.
+const withoutTaxonomy = (request: typeof fetch): typeof fetch => async (input, init) =>
+  /\/rest\/v1\/recipe_categor/.test(String(input)) ? new Response(null, {status: 404}) : request(input, init)
+const loadPublished = (...[current, signal, request, storage]: Parameters<typeof loadWithTaxonomy>) =>
+  loadWithTaxonomy(current, signal, request ? withoutTaxonomy(request) : request, storage)
 function published(id = 'a') {
   return {
     id, slug: 'pane-' + id, status: 'published', category:'pane-schiacciata', revision:2, base_yield:4,

@@ -1,4 +1,5 @@
-import { categories, pair, type Ingredient, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model.ts'
+import { pair, type Ingredient, type IngredientGroup, type Recipe, type Step, type Nutrition, type Nutrients, type Localized } from './model.ts'
+import { categoryTrail, fallbackTaxonomy, recipeCategory, type Taxonomy } from './taxonomy.ts'
 import { approvedPhoto } from './approvedPhotos.ts'
 
 type Row = Record<string, unknown>
@@ -338,14 +339,14 @@ function readNutrition(raw: Localized): Nutrition | null {
 }
 
 // F2's public projection. Sections remain plain text, including tips, original nutrition tables and timing details.
-export function mapPublishedRow(input: unknown): Recipe | null {
+export function mapPublishedRow(input: unknown, taxonomy: Taxonomy = fallbackTaxonomy): Recipe | null {
   const row = object(input)
   if (row.status !== 'published') return null
   const texts = rows(row.recipe_texts)
   const it = texts.find(entry => entry.locale === 'it' && entry.translation_state === 'original')
   const en = texts.find(entry => entry.locale === 'en' && entry.translation_state === 'reviewed')
-  const category = categories.find(item => item.id === row.category)
-  if (!it || !en || !str(it.title).trim() || !str(en.title).trim() || !category || !str(row.id) || !str(row.slug)) return null
+  if (!it || !en || !str(it.title).trim() || !str(en.title).trim() || !str(row.id) || !str(row.slug)) return null
+  const category = recipeCategory(taxonomy, row.category_id, row.category)
   const items = sorted(row.recipe_ingredients)
   const italian = readSections(it, new Set(items.map(item => str(item.text_it).trim())))
   const english = readSections(en, new Set(items.map(item => str(item.text_en).trim())))
@@ -390,7 +391,8 @@ export function mapPublishedRow(input: unknown): Recipe | null {
   const related = sorted(row.recipe_links).map(link => ({id: str(link.target_recipe_id) || null, sourceTitle: str(link.target_title_it)}))
   const raw = pair(italian.nutrition || str(row.nutrition_raw), english.nutrition)
   return {
-    id: str(row.id), slug: str(row.slug), category, title,
+    id: str(row.id), slug: str(row.slug), category,
+    categoryTrail: category.unlisted ? [category] : categoryTrail(taxonomy, category), title,
     description: pair(str(it.description), str(en.description) || str(en.translated_markdown).split(/^#{1,6}\s/m)[0].trim()), ...measures, yieldLabel: pair(sourceYield, enYield),
     minutes: totalMinutes(str(row.info_raw) || italian.notes) ?? (str(row.slug) === 'erbe-miele-rustica' ? 10 : null),
     timeLabel: str(row.slug) === 'erbe-miele-rustica' && !tableValue(str(row.info_raw), /^tempo totale$/i)

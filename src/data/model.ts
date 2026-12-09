@@ -1,7 +1,20 @@
 export type Language = 'it' | 'en'
 export interface Localized { it: string; en: string }
 export const pair = (it: string, en: string): Localized => ({ it, en })
-export interface Category extends Localized { id: string }
+export interface Category extends Localized {
+  /** Slug, used in URLs (#archive/<slug>). Stable unless renamed; old slugs stay as aliases. */
+  id: string
+  /** Stable database identifier, absent in the static fallback. */
+  uuid?: string
+  parentId?: string | null
+  description?: Localized
+  icon?: string
+  cover?: { path: string; alt: Localized }
+  order?: number
+  revision?: number
+  /** Placeholder for a published recipe whose category is hidden. */
+  unlisted?: boolean
+}
 
 export const categories: Category[] = [
   { id: 'antipasti', ...pair('Antipasti', 'Starters') },
@@ -52,6 +65,8 @@ export interface Recipe extends RecipePhoto, RecipeMeasures {
   title: Localized
   description: Localized
   category: Category
+  /** Ancestors of the category, from the root; used by search and filters. */
+  categoryTrail?: Category[]
   additionalPhotos?: RecipePhoto[]
   minutes: number | null
   timeLabel?: Localized
@@ -76,7 +91,7 @@ export function searchRecipes(recipes: Recipe[], query: string): Recipe[] {
   const terms = normalized(query.trim()).split(/\s+/).filter(Boolean)
   if (!terms.length) return recipes
   return recipes.filter(recipe => {
-    const fields = [recipe.title, recipe.description, recipe.category,
+    const fields = [recipe.title, recipe.description, ...(recipe.categoryTrail ?? [recipe.category]),
       ...recipe.ingredients.flatMap(group => group.items.map(ingredient => ingredient.name))]
     const index = normalized(fields.map(field => field.it + ' ' + field.en).join(' '))
     return terms.every(term => index.includes(term))

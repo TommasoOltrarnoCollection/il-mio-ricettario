@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { parseRoute } from '../router';
-import { searchRecipes, type Category, type Language, type Recipe } from '../data';
+import { categoryTrail, childCategories, findCategory, rootCategories, searchRecipes, subtreeIds, type Language, type Recipe, type Taxonomy } from '../data';
 import { countLabel } from './countLabel';
 import { Icon } from './Icon';
 import { RecipeCard } from './RecipeCard';
@@ -9,7 +9,7 @@ type CollectionPageProps = {
   page: 'archive' | 'favorites' | 'search';
   lang: Language;
   recipes: Recipe[];
-  categories: readonly Category[];
+  taxonomy: Taxonomy;
   favorites: readonly string[];
   onToggleFavorite: (id: string) => void;
   categoryKey?: string;
@@ -32,7 +32,7 @@ export function CollectionPage(props: CollectionPageProps) {
   return <CollectionContent key={props.page === 'search' ? `search-${props.query ?? ''}` : props.page} {...props} />;
 }
 
-function CollectionContent({ page, recipes, categories, favorites, categoryKey, query = '', onToggleFavorite, lang }: CollectionPageProps) {
+function CollectionContent({ page, recipes, taxonomy, favorites, categoryKey, query = '', onToggleFavorite, lang }: CollectionPageProps) {
   const it = lang === 'it';
   const section = useRef<HTMLElement>(null);
   const removedAt = useRef<number | null>(null);
@@ -49,10 +49,20 @@ function CollectionContent({ page, recipes, categories, favorites, categoryKey, 
   }, [page]);
   const saved = new Set(favorites);
   const source = page === 'favorites' ? recipes.filter(recipe => saved.has(recipe.id)) : recipes;
-  const activeCategory = page === 'archive' ? categories.find(category => category.id === categoryKey || category.it === categoryKey) : undefined;
+  const activeCategory = page === 'archive' ? findCategory(taxonomy, categoryKey) : undefined;
+  // A former slug (renamed or merged category) keeps working and shows the current address.
+  useEffect(() => {
+    if (activeCategory && categoryKey && categoryKey !== activeCategory.id) {
+      window.history.replaceState(null, '', '#archive/' + encodeURIComponent(activeCategory.id));
+    }
+  }, [activeCategory, categoryKey]);
+  const roots = rootCategories(taxonomy);
+  const activeRoot = activeCategory ? categoryTrail(taxonomy, activeCategory)[0] : undefined;
+  const subcategories = activeRoot ? childCategories(taxonomy, activeRoot) : [];
+  const included = activeCategory ? subtreeIds(taxonomy, activeCategory) : null;
   const categoryLabel = it ? 'Categoria' : 'Category';
   const allCategories = it ? 'Tutte' : 'All';
-  const matches = searchRecipes(source, term).filter(recipe => !activeCategory || recipe.category.id === activeCategory.id);
+  const matches = searchRecipes(source, term).filter(recipe => !included || included.has(recipe.category.id));
   if (page === 'archive' && order === 'time') matches.sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity));
   if (page === 'archive' && order === 'name') matches.sort((a, b) => a.title[lang].localeCompare(b.title[lang], lang));
   const hasFavorites = page !== 'favorites' || source.length > 0;
@@ -96,21 +106,31 @@ function CollectionContent({ page, recipes, categories, favorites, categoryKey, 
         </div>
       </form>}
       {page === 'archive' && <div className="toolbar">
-        <nav className="filter-chips" aria-label={it ? 'Filtra per categoria' : 'Filter by category'}>
+        <div className="filter-stack"><nav className="filter-chips" aria-label={it ? 'Filtra per categoria' : 'Filter by category'}>
           <a className={`chip${activeCategory ? '' : ' is-active'}`} aria-current={activeCategory ? undefined : 'true'} href="#archive">{allCategories}</a>
-          {categories.map(category => {
-            const selected = category.id === activeCategory?.id;
+          {roots.map(category => {
+            const selected = category.id === activeRoot?.id;
             return <a className={`chip${selected ? ' is-active' : ''}`} key={category.id} aria-current={selected ? 'true' : undefined}
               href={`#archive/${encodeURIComponent(category.id)}`}>{category[lang]}</a>;
           })}
         </nav>
+        {subcategories.length > 0 && activeRoot && <nav className="filter-chips subcategory-chips" aria-label={(it ? 'Sottocategorie di ' : 'Subcategories of ') + activeRoot[lang]}>
+          <a className={`chip${activeCategory?.id === activeRoot.id ? ' is-active' : ''}`} aria-current={activeCategory?.id === activeRoot.id ? 'true' : undefined}
+            href={`#archive/${encodeURIComponent(activeRoot.id)}`}>{it ? 'Tutte in ' : 'All in '}{activeRoot[lang]}</a>
+          {subcategories.map(category => {
+            const selected = category.id === activeCategory?.id;
+            return <a className={`chip${selected ? ' is-active' : ''}`} key={category.id} aria-current={selected ? 'true' : undefined}
+              href={`#archive/${encodeURIComponent(category.id)}`}>{category[lang]}</a>;
+          })}
+        </nav>}</div>
         <label className="category-select">{categoryLabel}
           <select value={activeCategory?.id ?? ''} onChange={event => {
             const id = event.currentTarget.value;
             window.location.hash = id ? `#archive/${encodeURIComponent(id)}` : '#archive';
           }}>
             <option value="">{allCategories}</option>
-            {categories.map(category => <option key={category.id} value={category.id}>{category[lang]}</option>)}
+            {taxonomy.categories.map(category => <option key={category.id} value={category.id}>
+              {category.parentId ? '\u2014 ' : ''}{category[lang]}</option>)}
           </select>
         </label>
         <label className="sort-control">{it ? 'Ordina' : 'Sort'}
