@@ -1,8 +1,9 @@
 import { parsePublicConfig, type PublicConfig } from './config'
 import type { Recipe } from './model'
 import { mapPublishedRow, storagePhotoPath } from './published'
+import { buildTaxonomy, fallbackTaxonomy, type Taxonomy } from './taxonomy'
 
-export interface Catalog { recipes: Recipe[]; source: 'demo' | 'published' | 'offline'; offlineAvailable: boolean }
+export interface Catalog { recipes: Recipe[]; taxonomy: Taxonomy; source: 'demo' | 'published' | 'offline'; offlineAvailable: boolean }
 export function publicConfig(url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY): PublicConfig | null {
   return parsePublicConfig(url, key)
 }
@@ -43,9 +44,23 @@ export async function removeOfflineCopy(config: PublicConfig | null = publicConf
 }
 
 type SnapshotStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
-function unpack(values: unknown[]): Recipe[] {
+// Categories are public editorial data. They change without a new deploy and
+// are stored with the offline copy, never in the PWA shell cache.
+const categoryProjection = 'id,slug,parent_id,name_it,name_en,description_it,description_en,icon,' +
+  'cover_photo_path,cover_alt_it,cover_alt_en,sort_order,visible,revision'
+interface Snapshot { version: 2; records: unknown[]; categories: unknown[] | null; aliases: unknown[] }
+function readSnapshot(value: unknown): {records: unknown[]; taxonomy: Taxonomy} | null {
+  // Version 1 copies were a bare array of recipes, before dynamic categories.
+  if (Array.isArray(value)) return {records: value, taxonomy: fallbackTaxonomy}
+  if (typeof value !== 'object' || value === null) return null
+  const snapshot = value as Partial<Snapshot>
+  if (snapshot.version !== 2 || !Array.isArray(snapshot.records)) return null
+  return {records: snapshot.records,
+    taxonomy: snapshot.categories ? buildTaxonomy(snapshot.categories, snapshot.aliases) ?? fallbackTaxonomy : fallbackTaxonomy}
+}
+function unpack(values: unknown[], taxonomy: Taxonomy): Recipe[] {
   const dated = values.flatMap(row => {
-    const recipe = mapPublishedRow(row)
+    const recipe = mapPublishedRow(row, taxonomy)
     if (!recipe) return []
     const date = typeof row === 'object' && row !== null && 'created_at' in row && typeof row.created_at === 'string'
       ? Date.parse(row.created_at) : NaN
@@ -93,15 +108,34 @@ const photoCacheName = 'ricettario.public-photos.v1'
 const photoPrefix = '/storage/v1/object/authenticated/recipe-photos/'
 const photoKey = (origin: string, path: string, revision: number) => origin + photoPrefix + path + '?revision=' + revision
 
-async function prunePhotos(config: PublicConfig, recipes: Recipe[]): Promise<void> {
+async function prunePhotos(config: PublicConfig, recipes: Recipe[], taxonomy: Taxonomy = fallbackTaxonomy): Promise<void> {
   try {
     if (!await globalThis.caches?.has(photoCacheName)) return
     const cache = await caches.open(photoCacheName)
     const allowed = new Set(recipes.flatMap(recipe => [recipe, ...(recipe.additionalPhotos ?? [])]
-      .filter(photo => photo.image).map(photo => photoKey(config.url, photo.image, recipe.revision))))
+      .filter(photo => photo.image).map(photo => photoKey(config.url, photo.image, recipe.revision)))
+      .concat(taxonomy.categories.flatMap(category => category.cover
+        ? [photoKey(config.url, category.cover.path, category.revision ?? 1)] : [])))
     const prefix = config.url + photoPrefix
     await Promise.all((await cache.keys()).filter(key => key.url.startsWith(prefix) && !allowed.has(key.url)).map(key => cache.delete(key)))
   } catch { /* Optional cache may be unavailable in private browsing. */ }
+}
+
+async function readTable(config: PublicConfig, table: string, select: string, order: string | null,
+  signal: AbortSignal | undefined, request: typeof fetch): Promise<unknown[] | null> {
+  const endpoint = new URL('/rest/v1/' + table, config.url)
+  endpoint.searchParams.set('select', select)
+  if (order) endpoint.searchParams.set('order', order)
+  endpoint.searchParams.set('limit', '1000')
+  return boundedRead(signal, async readSignal => {
+    const response = await request(endpoint, {method: 'GET', credentials:'omit', cache:'no-store', redirect:'error', headers:headers(config), signal:readSignal})
+    // Before the categories migration the table does not exist: use the static list.
+    if (response.status === 404 || response.status === 400) return null
+    if (!response.ok) throw new ResponseError(response.status)
+    const body: unknown = await response.json()
+    if (!Array.isArray(body)) throw new Error('Invalid public categories')
+    return body
+  })
 }
 
 export async function loadPublished(config: PublicConfig, signal?: AbortSignal, request: typeof fetch = fetch,
@@ -111,6 +145,10 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
   const records: unknown[] = []
   let cursor = ''
   try {
+    const categoryRows = await readTable(config, 'recipe_categories', categoryProjection, 'sort_order.asc,id.asc', signal, request)
+    const aliasRows = categoryRows ? await readTable(config, 'recipe_category_aliases', 'slug,category_id', 'slug.asc', signal, request) ?? [] : []
+    const taxonomy = categoryRows ? buildTaxonomy(categoryRows, aliasRows) ?? fallbackTaxonomy : fallbackTaxonomy
+    checkCancelled(signal)
     // Keyset pages also work when PostgREST's configured maximum is smaller than our requested page.
     while (true) {
       const endpoint = new URL('/rest/v1/recipes', config.url)
@@ -135,16 +173,17 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
     let offlineAvailable = false
     try {
       if (storage && offlineSelected(storage)) {
-        storage.setItem(snapshotKey, JSON.stringify(records))
+        const snapshot: Snapshot = {version: 2, records, categories: categoryRows, aliases: aliasRows}
+        storage.setItem(snapshotKey, JSON.stringify(snapshot))
         offlineAvailable = true
       }
     } catch {
       // A stale copy could include a recipe removed on this refresh.
       try { storage?.removeItem(snapshotKey) } catch { /* Storage is inaccessible. */ }
     }
-    const recipes = unpack(records)
-    if (offlineSelected(storage)) await prunePhotos(config, recipes)
-    return {recipes, source:'published', offlineAvailable}
+    const recipes = unpack(records, taxonomy)
+    if (offlineSelected(storage)) await prunePhotos(config, recipes, taxonomy)
+    return {recipes, taxonomy, source:'published', offlineAvailable}
   } catch (error) {
     checkCancelled(signal)
     // Never render a stale grant after an explicit refusal or a schema/configuration error.
@@ -156,8 +195,8 @@ export async function loadPublished(config: PublicConfig, signal?: AbortSignal, 
     try {
       if (!offlineSelected(storage)) throw error
       const saved = storage?.getItem(snapshotKey)
-      const value: unknown = saved ? JSON.parse(saved) : null
-      if (Array.isArray(value)) return {recipes:unpack(value), source:'offline', offlineAvailable:true}
+      const snapshot = readSnapshot(saved ? JSON.parse(saved) : null)
+      if (snapshot) return {recipes:unpack(snapshot.records, snapshot.taxonomy), taxonomy: snapshot.taxonomy, source:'offline', offlineAvailable:true}
     } catch { /* A missing or invalid cache is an unavailable catalog. */ }
     throw error
   }
@@ -168,7 +207,7 @@ export async function loadCatalog(signal?: AbortSignal): Promise<Catalog> {
   if (config) return loadPublished(config, signal)
   if (import.meta.env.MODE === 'pages') throw new Error('Public catalog configuration required')
   const {demoRecipes} = await import('./demo')
-  return {recipes: demoRecipes, source:'demo', offlineAvailable:true}
+  return {recipes: demoRecipes, taxonomy: fallbackTaxonomy, source:'demo', offlineAvailable:true}
 }
 
 export async function readPhoto(config: PublicConfig, path: string, revision: number, signal: AbortSignal, request: typeof fetch = fetch): Promise<Blob> {
