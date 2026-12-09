@@ -8,7 +8,7 @@ Candidato preparato il 9 dicembre 2026 su `main` 4edefbc (PR #29). Nessuna modif
 
 Una ricetta sperimentale è una normale bozza di `public.recipes`: testi, ingredienti, revisioni (`private.recipe_versions`) e idempotenza (`private.recipe_requests`) sono quelli esistenti. Lo stesso identificativo resta dalla prima prova alla pubblicazione. Basta il testo italiano: foto e inglese non sono richiesti finché la ricetta non va pubblicata.
 
-La migrazione `20261210090000_recipe_lab.sql` aggiunge:
+La migrazione `20261210120000_recipe_lab.sql` aggiunge:
 
 | Oggetto | Contenuto |
 | --- | --- |
@@ -76,10 +76,10 @@ Limiti: WebKit non installabile nel contenitore di prova, quindi iPhone e iPad s
 1. Branch e PR in bozza; CI verde (SQL, Deno, frontend con WebKit).
 2. Backup cifrato del progetto con `tools/backup_bundle.sh` e verifica di apertura e ripristino locale (RUNBOOK).
 3. Preflight in sola lettura: testo attuale della policy `recipe_read`; elenco di `private.recipe_authors`; `supabase db push --dry-run`.
-4. Migrazione: `supabase db push` (solo `20261210090000_recipe_lab`).
+4. Migrazione: `supabase db push` (solo `20261210120000_recipe_lab`).
 5. Titolare: `insert into private.recipe_lab_owners(user_id) select id from auth.users where email = '<email del titolare>';`
 6. Funzione: `supabase functions deploy antonino` dal commit candidato.
 7. Pages: workflow `release-pages` con SHA candidato e impronta del worker.
 8. Collaudo reale innocuo: da Claude, ricetta «Collaudo laboratorio» → prova → nota → archiviazione; pagina da iPhone e iPad; lettura anonima REST della ricetta vuota; poi aggiornare le istruzioni di Antonino (con OK).
 
-Ripristino: funzione `antonino` dal commit 4edefbc; Pages con la versione precedente (RUNBOOK); database con `supabase/rollback/20261210090000_recipe_lab_down.sql` se il laboratorio è vuoto, altrimenti dal backup del punto 2.
+Ripristino: funzione `antonino` dal commit 4edefbc; Pages con la versione precedente (RUNBOOK); database con `supabase/rollback/20261210120000_recipe_lab_down.sql` se il laboratorio è vuoto, altrimenti dal backup del punto 2.

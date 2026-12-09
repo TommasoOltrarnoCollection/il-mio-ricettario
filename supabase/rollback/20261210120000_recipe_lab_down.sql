@@ -1,4 +1,4 @@
--- Ripristino della migrazione 20261210090000_recipe_lab (laboratorio privato).
+-- Ripristino della migrazione 20261210120000_recipe_lab (laboratorio privato).
 -- Si ferma senza toccare nulla se il laboratorio contiene già dati:
 -- in quel caso serve prima un backup verificato e una decisione di Tommaso.
 -- Le ricette create nel laboratorio restano bozze in public.recipes.
@@ -33,5 +33,5 @@ drop function private.lab_create(jsonb, uuid), private.lab_adopt(uuid), private.
   private.recipe_lab_guard(), private.is_lab_recipe(uuid), private.is_lab_owner();
 drop table private.recipe_lab_events, private.recipe_lab_photos, private.recipe_lab_notes,
   private.recipe_lab_trials, private.recipe_lab, private.recipe_lab_owners;
--- Con la CLI Supabase registrare poi il ripristino: supabase migration repair --status reverted 20261210090000
+-- Con la CLI Supabase registrare poi il ripristino: supabase migration repair --status reverted 20261210120000
 commit;
