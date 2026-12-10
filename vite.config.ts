@@ -12,6 +12,6 @@ export default defineConfig(({mode}) => {
   return {
     base: './',
     plugins: [react()],
-    build: { rollupOptions: { input: { app: 'index.html', consent: 'mcp-consent.html' } } },
+    build: { rollupOptions: { input: { app: 'index.html', consent: 'mcp-consent.html', lab: 'ricettedaprovare/index.html' } } },
   };
 });

@@ -22,7 +22,8 @@ for (const path of files) {
   const url = relative(dist, path).split(sep).join('/');
   hash.update(url).update('\0').update(await readFile(path));
   // Bind the live consent document to the release digest. Fetch it over the network.
-  if (url !== 'mcp-consent.html') urls.push(url);
+  // The private lab page is never precached: it is always fetched over the network.
+  if (url !== 'mcp-consent.html' && !url.startsWith('ricettedaprovare/') && !/^assets\/lab-[^/]+\.(js|css)$/.test(url)) urls.push(url);
 }
 const source = template.replace('__BUILD_ID__', hash.digest('hex').slice(0, 20))
   .replace('/* BUILD_FILES */ []', JSON.stringify(urls));

@@ -34,7 +34,7 @@ jobs:
           fi
           VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture npm run build:pages
           node scripts/qa/check-pages.mjs
-          VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture npm run test:e2e -- --grep "OAuth password recovery"
+          VITE_SUPABASE_URL=https://cmcsbartuhsbruzqccfx.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_f6fixture npm run test:e2e -- --grep "OAuth password recovery|Laboratorio privato"
           node scripts/qa/rollback.mjs
   backend-contract:
     runs-on: ubuntu-24.04

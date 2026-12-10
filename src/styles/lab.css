@@ -1,0 +1,28 @@
+/* Laboratorio privato: Brace con un segnale costante di ricetta sperimentale. */
+.lab-shell { min-height: 100vh; border-top: 6px dashed var(--accent); }
+.lab-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px var(--gutter); border-bottom: 1px solid var(--line); }
+.lab-header .wordmark { font-family: var(--display); font-size: 1.6rem; text-transform: uppercase; color: var(--ink); text-decoration: none; margin-right: auto; }
+.lab-badge { display: inline-block; padding: 4px 10px; border: 1px dashed var(--accent); border-radius: var(--radius); color: var(--accent); font-weight: 600; letter-spacing: .02em; }
+p.lab-badge { margin-top: 20px; }
+.lab-muted { color: var(--muted); }
+.lab-error { color: #ffb4a8; }
+.lab-tabs { display: flex; gap: 16px; margin: 20px 0; }
+.lab-tabs a { color: var(--muted); }
+.lab-tabs a[aria-current="page"] { color: var(--accent); font-weight: 700; }
+.lab-group h2 { font-family: var(--display); text-transform: uppercase; }
+.lab-cards { list-style: none; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.lab-card { display: grid; gap: 6px; padding: 16px; min-height: 44px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.lab-card:hover, .lab-card:focus-visible { border-color: var(--accent); }
+.lab-form { display: grid; gap: 12px; max-width: 640px; margin: 20px 0; }
+.lab-form label { display: grid; gap: 4px; }
+.lab-form input, .lab-form textarea { font: inherit; padding: 10px; min-height: 44px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); }
+.lab-rating { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.lab-rating label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.lab-trials { padding-left: 0; list-style: none; display: grid; gap: 16px; }
+.lab-trials > li { padding: 16px; background: var(--surface); border-radius: var(--radius); }
+.lab-trials dt { color: var(--muted); font-size: .9em; }
+.lab-trials dd { margin: 0 0 8px; white-space: pre-wrap; }
+.lab-photo { max-width: 100%; height: auto; border-radius: var(--radius); margin-top: 8px; }
+.lab-notes { padding-left: 18px; }
+.lab-events { margin: 24px 0; }
+.lab-login { max-width: 520px; }

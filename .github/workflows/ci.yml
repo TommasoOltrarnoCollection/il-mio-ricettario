@@ -53,13 +53,15 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261204143159_mcp_connectors.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261204160508_antonino_mcp.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261210090000_recipe_categories.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f supabase/migrations/20261210120000_recipe_lab.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_security.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_mcp.sql
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_categories.sql
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f tests/sql_lab.sql
       - name: Test MCP transport and Bring with simulated responses
         run: |
           npx --yes deno@2.1.4 check --frozen --config supabase/functions/deno.json supabase/functions/antonino/index.ts supabase/functions/ricettario-mcp/index.ts supabase/functions/bring-connect/index.ts
-          npx --yes deno@2.1.4 test --frozen --allow-env --config supabase/functions/deno.json tests/mcp_edge_test.ts tests/mcp_categories_test.ts
+          npx --yes deno@2.1.4 test --frozen --allow-env --config supabase/functions/deno.json tests/mcp_edge_test.ts tests/mcp_categories_test.ts tests/mcp_lab_test.ts
   supabase-local:
     runs-on: ubuntu-latest
     timeout-minutes: 35

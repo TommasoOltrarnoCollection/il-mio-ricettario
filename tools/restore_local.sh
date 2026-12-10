@@ -31,10 +31,12 @@ dump="$bundle/db/database.dump"
 pg_restore --list "$dump" > "$work/archive.toc"
 sql=(psql -X -qAt -v ON_ERROR_STOP=1 --dbname="$RECIPE_DATABASE_URL")
 major="$("${sql[@]}" -c "select current_setting('server_version_num')::integer / 10000")"
-python3 - "$work" "$bundle" "$major" <<'PY'
+python3 - "$work" "$bundle" "$major" "$tools_dir" <<'PY'
 import json, re, sys
 from pathlib import Path
 work, bundle = map(Path, sys.argv[1:3])
+sys.path.insert(0, sys.argv[4])
+from storage_archive import BUCKETS, bucket_sections
 toc = (work / "archive.toc").read_text()
 major = re.search(r"Dumped from database version:\s*(\d+)", toc)
 if not major or major[1] != sys.argv[3]:
@@ -48,6 +50,9 @@ with_mcp = [*order, "private.mcp_grants", "public.recipe_mcp_favorites"]
 category_tables = ["public.recipe_categories", "public.recipe_category_aliases"]
 with_categories = [*order[:2], *category_tables, *with_mcp[2:],
                    "private.category_operations", "private.category_audit"]
+# F3 private lab, in foreign-key order.
+with_lab = [*with_categories, "private.recipe_lab_owners", "private.recipe_lab", "private.recipe_lab_trials",
+            "private.recipe_lab_notes", "private.recipe_lab_photos", "private.recipe_lab_events"]
 rows = {}
 for line in toc.splitlines():
     fields = line.split()
@@ -55,28 +60,31 @@ for line in toc.splitlines():
         continue
     schema, table = fields[5:7]
     name = f"{schema}.{table}"
-    if name in with_categories:
+    if name in with_lab:
         rows[name] = line
     elif schema in {"public","private"}:
         sys.exit("archive contains application tables outside this recovery plan")
-present = [name for name in with_categories if name in rows]
-if present not in (with_categories, with_mcp, order, order[:2]):
+present = [name for name in with_lab if name in rows]
+if present not in (with_lab, with_categories, with_mcp, order, order[:2]):
     sys.exit("expected complete recipe schema or pre-migration archive, and managed Auth identity tables")
 manifest = json.loads((bundle / "objects" / "manifest.json").read_text())
-bucket_exists = manifest.get("bucket_exists", bool(manifest["objects"]) or "public.recipes" in rows)
+sections = bucket_sections(manifest, default_exists=bool(manifest.get("objects")) or "public.recipes" in rows)
 (work / "data.toc").write_text("\n".join(rows[name] for name in present)+"\n")
 # A fresh migration seeds the historical categories: they are replaced by the
 # archived rows, never merged with them.
 seeded = "public.recipe_categories" in present
 checks = " or ".join(f"exists(select from {name})" for name in [*present, "storage.objects"]
                      if name != "public.recipe_categories")
-expected = "true" if bucket_exists else "false"
+bucket_checks = " or ".join(
+    f"exists(select from storage.buckets where id='{bucket}') <> {'true' if sections[bucket]['exists'] else 'false'}"
+    for bucket in BUCKETS)
+known = ", ".join(f"'{bucket}'" for bucket in BUCKETS)
 (work / "guard.sql").write_text(
     "lock table " + ", ".join([*present, "storage.buckets", "storage.objects"]) +
     " in share row exclusive mode;\n"
     f"do $$ begin if {checks} then raise exception 'destination must be empty'; end if; "
-    f"if exists(select from storage.buckets where id='recipe-photos') <> {expected} or "
-    "exists(select from storage.buckets where id <> 'recipe-photos') "
+    f"if {bucket_checks} or "
+    f"exists(select from storage.buckets where id not in ({known})) "
     "then raise exception 'destination bucket configuration differs'; end if; end $$;\n"
     + ("alter table public.recipe_categories disable trigger recipe_categories_guard;\n"
        "delete from public.recipe_categories;\n" if seeded else ""))
@@ -122,12 +130,16 @@ if ! python3 "$tools_dir/storage_archive.py" restore "$bundle/objects"; then
   exit 1
 fi
 # Check that the local Storage service wrote into this very database.
-"${sql[@]}" -c "select coalesce(json_agg(name),'[]') from storage.objects where bucket_id='recipe-photos'" > "$work/paths.json"
-python3 - "$work/paths.json" "$bundle/objects/manifest.json" <<'PYTHON'
+"${sql[@]}" -c "select coalesce(json_agg(json_build_array(bucket_id,name)),'[]') from storage.objects where bucket_id in ('recipe-photos','recipe-lab-photos')" > "$work/paths.json"
+python3 - "$work/paths.json" "$bundle/objects/manifest.json" "$tools_dir" <<'PYTHON'
 import json, sys
 from pathlib import Path
-paths, manifest = (json.loads(Path(arg).read_text()) for arg in sys.argv[1:])
-if sorted(paths) != sorted(entry["name"] for entry in manifest["objects"]):
+paths, manifest = (json.loads(Path(arg).read_text()) for arg in sys.argv[1:3])
+sys.path.insert(0, sys.argv[3])
+from storage_archive import bucket_sections
+expected = [[bucket, entry["name"]] for bucket, section in bucket_sections(manifest).items()
+            for entry in section["objects"]]
+if sorted(paths) != sorted(expected):
     sys.exit("restored database and Storage inventories differ; check both loopback endpoints")
 PYTHON
 echo 'Local recipe and identity replay complete.' >&2
