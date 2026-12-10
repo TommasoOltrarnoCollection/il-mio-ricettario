@@ -2,7 +2,9 @@
 // never an editor credential or a local demonstration catalogue.
 import { pathToFileURL } from 'node:url';
 
-export function verifyReleaseCatalog(rows, expected = 27) {
+const expectedPublishedRecipes = 31;
+
+export function verifyReleaseCatalog(rows, expected = expectedPublishedRecipes) {
   if (!Array.isArray(rows) || rows.length !== expected) throw new Error(`Expected ${expected} published recipes; received ${Array.isArray(rows) ? rows.length : 'invalid data'}`);
   const ids = new Set();
   const slugs = new Set();
@@ -28,7 +30,7 @@ async function main() {
   url.searchParams.set('select', 'id,slug,status,recipe_texts(locale,title,translation_state)');
   url.searchParams.set('status', 'eq.published');
   url.searchParams.set('order', 'id.asc');
-  url.searchParams.set('limit', '28');
+  url.searchParams.set('limit', String(expectedPublishedRecipes + 1));
   const response = await fetch(url, {headers:{apikey:key}, redirect:'error', cache:'no-store', signal:AbortSignal.timeout(15000)});
   if (!response.ok) throw new Error(`Public catalogue unavailable (${response.status})`);
   const result = verifyReleaseCatalog(await response.json());
