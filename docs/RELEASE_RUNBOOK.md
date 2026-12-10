@@ -141,7 +141,7 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    this release and the previous one. The worker digest covers its packaged
    file list and their bytes. The domain file is checked separately. The Pages
    build excludes demonstration recipes and photos. The manual release workflow
-   rejects an empty or partial public catalog: it requires exactly 27 distinct
+   rejects an empty, partial or oversized public catalog: it requires exactly 31 distinct
    published records with original IT and reviewed EN text before uploading an
    artifact. Match the private F7 source inventory separately; a public count
    alone cannot prove source identity or content correctness.
@@ -167,7 +167,9 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    stop publication and editorial writes, record the affected version, and
    obtain the owner's rollback approval. Re-dispatch the same workflow on main
    with the previous approved source SHA and worker digest using the recorded
-   public build configuration compatible with the restored backend. Verify the
+   public build configuration compatible with the restored backend. The workflow
+   validates the live catalog using the verifier on main, then builds the approved
+   rollback commit. Verify the
    served worker digest, close existing app windows, reopen online and repeat
    the postflight on both a returning device and a clean browser. An offline
    device can receive the replacement only when it reconnects.
