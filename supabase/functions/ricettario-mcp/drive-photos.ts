@@ -21,9 +21,11 @@ const bucket = "recipe-photos";
 
 // Deterministic name part from the original file: concurrent or repeated imports
 // of the same original land on the same object instead of creating copies.
-async function sourceKey(sourceSha256: string) {
+// The version nibble is forced to 0, which z.uuid() (used for requestId by
+// carica_foto_ricetta) rejects: the two upload routes can never share a name.
+export async function sourceKey(sourceSha256: string) {
   const hex = (await sha256Hex(new TextEncoder().encode(`${pipeline}:${sourceSha256}`))).slice(0, 32);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-0${hex.slice(13, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 async function uploadFolder(db: Database) {
@@ -196,12 +198,14 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       const present = row.recipe_photos.find((entry) => entry.object_path === path);
       if (present) {
         const current = await storedWebp(db, path);
+        const first = Math.min(...row.recipe_photos.map((entry) => entry.ordinal));
         if (
           !current || current.sha256 !== input.impronta || present.provenance !== input.provenance ||
-          present.alt_it !== input.alt_it || present.alt_en !== input.alt_en
+          present.alt_it !== input.alt_it || present.alt_en !== input.alt_en ||
+          (input.copertina && present.ordinal !== first)
         ) {
           throw new ToolError(
-            "La foto è già associata con dati diversi: rileggi la ricetta e usa modifica_ricetta per cambiarli.",
+            "La foto è già associata con dati o posizione diversi (copertina): rileggi la ricetta e usa modifica_ricetta per cambiarli.",
           );
         }
         return message({
@@ -255,6 +259,16 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
         p_request_id: requestId,
       }).single();
       check(error);
+      // The database replays a known requestId even if the patch differs: confirm the
+      // photo is really linked (and first when it is the cover) before reporting success.
+      const after = await recipe(db, { id });
+      const saved = after.recipe_photos.find((entry) => entry.object_path === path);
+      const firstAfter = Math.min(...after.recipe_photos.map((entry) => entry.ordinal));
+      if (!saved || (input.copertina && saved.ordinal !== firstAfter)) {
+        throw new ToolError(
+          "requestId già usato per un'altra modifica: la foto non è stata associata. Riprova con un nuovo requestId.",
+        );
+      }
       return message({
         object_path: path,
         associata: true,

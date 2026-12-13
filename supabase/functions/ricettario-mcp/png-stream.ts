@@ -6,32 +6,81 @@
 // returns null and the caller decides (small images use the generic decoder).
 
 const samplesPerType: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const maxChunks = 20_000;
 
 export type PngInfo = { width: number; height: number; depth: number; colorType: number; interlace: number };
+export type ParsedPng = PngInfo & { palette?: Uint8Array; transparency?: Uint8Array; data: Uint8Array[] };
 
-function chunks(bytes: Uint8Array) {
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(bytes: Uint8Array) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// Strict structure check (PNG 3rd edition): signature, IHDR first with length 13
+// and only once, CRC of every critical chunk, PLTE before IDAT, consecutive IDAT,
+// IEND last. One validated header serves size checks, reduction and allocations.
+export function parsePng(bytes: Uint8Array): ParsedPng | null {
+  if (bytes.length < 57 || signature.some((value, index) => bytes[index] !== value)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const found: Array<{ type: string; data: Uint8Array }> = [];
-  for (let at = 8; at + 12 <= bytes.length;) {
+  let info: PngInfo | undefined;
+  let palette: Uint8Array | undefined;
+  let transparency: Uint8Array | undefined;
+  const data: Uint8Array[] = [];
+  let idatClosed = false;
+  let ended = false;
+  let count = 0;
+  for (let at = 8; at < bytes.length;) {
+    if (ended || ++count > maxChunks || at + 12 > bytes.length) return null;
     const length = view.getUint32(at);
+    if (length > 0x7fffffff || at + 12 + length > bytes.length) return null;
     const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-    if (at + 12 + length > bytes.length) throw new Error("truncated");
-    found.push({ type, data: bytes.subarray(at + 8, at + 8 + length) });
-    if (type === "IEND") break;
+    const body = bytes.subarray(at + 8, at + 8 + length);
+    const critical = (bytes[at + 4] & 0x20) === 0;
+    if (critical && crc32(bytes.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) return null;
+    if (count === 1 && (type !== "IHDR" || length !== 13)) return null;
+    if (type === "IHDR") {
+      if (count !== 1) return null;
+      const header = new DataView(body.buffer, body.byteOffset, 13);
+      info = { width: header.getUint32(0), height: header.getUint32(4), depth: body[8], colorType: body[9], interlace: body[12] };
+      if (!info.width || !info.height || body[10] !== 0 || body[11] !== 0 || info.interlace > 1) return null;
+    } else if (type === "PLTE") {
+      if (palette || data.length || length % 3 || length === 0 || length > 768) return null;
+      palette = body;
+    } else if (type === "tRNS") {
+      if (data.length) return null;
+      transparency = body;
+    } else if (type === "IDAT") {
+      if (idatClosed) return null;
+      data.push(body);
+    } else if (type === "IEND") {
+      if (length !== 0) return null;
+      ended = true;
+    } else if (critical) {
+      return null; // Unknown critical chunk.
+    }
+    if (type !== "IDAT" && data.length) idatClosed = true;
     at += 12 + length;
   }
-  return found;
+  if (!info || !ended || !data.length) return null;
+  return { ...info, palette, transparency, data };
 }
 
 export function pngInfo(bytes: Uint8Array): PngInfo | null {
-  try {
-    const header = chunks(bytes).find((chunk) => chunk.type === "IHDR")?.data;
-    if (!header || header.length < 13) return null;
-    const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-    return { width: view.getUint32(0), height: view.getUint32(4), depth: header[8], colorType: header[9], interlace: header[12] };
-  } catch {
-    return null;
-  }
+  const parsed = parsePng(bytes);
+  return parsed
+    ? { width: parsed.width, height: parsed.height, depth: parsed.depth, colorType: parsed.colorType, interlace: parsed.interlace }
+    : null;
 }
 
 function paeth(a: number, b: number, c: number) {
@@ -40,19 +89,24 @@ function paeth(a: number, b: number, c: number) {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
-export async function decodePngReduced(bytes: Uint8Array, factor: number): Promise<ImageData | null> {
-  const all = chunks(bytes);
-  const info = pngInfo(bytes);
-  if (!info || info.interlace !== 0) return null;
-  const { width, height, depth, colorType } = info;
+export async function decodePngReduced(bytes: Uint8Array | ParsedPng, factor: number): Promise<ImageData | null> {
+  const png = bytes instanceof Uint8Array ? parsePng(bytes) : bytes;
+  if (!png) throw new Error("invalid png");
+  if (png.interlace !== 0) return null;
+  const { width, height, depth, colorType } = png;
   const samples = samplesPerType[colorType];
   if (!samples || !(depth === 8 || (depth === 16 && colorType !== 3))) return null;
   const sampleBytes = depth / 8;
   const bpp = samples * sampleBytes;
   const stride = width * bpp;
-  const palette = all.find((chunk) => chunk.type === "PLTE")?.data;
-  const alphaTable = all.find((chunk) => chunk.type === "tRNS")?.data;
+  const palette = png.palette;
+  const alphaTable = png.transparency;
   if (colorType === 3 && !palette) return null;
+  // Single transparent colour for grey (type 0) and RGB (type 2), compared at full depth.
+  const sampleAt = (line: Uint8Array, at: number) => depth === 16 ? (line[at] << 8) | line[at + 1] : line[at];
+  const keyColour = alphaTable && (colorType === 0 && alphaTable.length === 2 || colorType === 2 && alphaTable.length === 6)
+    ? Array.from({ length: alphaTable.length / 2 }, (_, i) => ((alphaTable[i * 2] << 8) | alphaTable[i * 2 + 1]) & (depth === 16 ? 0xffff : 0xff))
+    : null;
 
   const k = Math.max(1, Math.floor(factor));
   const outWidth = Math.max(1, Math.floor(width / k));
@@ -95,6 +149,13 @@ export async function decodePngReduced(bytes: Uint8Array, factor: number): Promi
           b = palette![index * 3 + 2] ?? 0;
           a = alphaTable && index < alphaTable.length ? alphaTable[index] : 255;
         } else {
+          if (keyColour) {
+            const match = colorType === 0
+              ? sampleAt(line, at) === keyColour[0]
+              : sampleAt(line, at) === keyColour[0] && sampleAt(line, at + sampleBytes) === keyColour[1] &&
+                sampleAt(line, at + 2 * sampleBytes) === keyColour[2];
+            if (match) a = 0;
+          }
           // 16 bit samples keep their most significant byte.
           r = line[at];
           if (colorType === 0 || colorType === 4) {
@@ -131,15 +192,23 @@ export async function decodePngReduced(bytes: Uint8Array, factor: number): Promi
     row++;
   };
 
-  const data = all.filter((chunk) => chunk.type === "IDAT").map((chunk) => chunk.data);
-  if (!data.length) throw new Error("no data");
-  const stream = new Blob(data as BlobPart[]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const stream = new Blob(png.data as BlobPart[]).stream().pipeThrough(new DecompressionStream("deflate"));
   const reader = stream.getReader();
-  while (row < height) {
+  // Reads to the end of the zlib stream (its checksum is verified by the
+  // decompressor) and refuses any data beyond the declared rows.
+  while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (row >= height && value.length) {
+      await reader.cancel().catch(() => {});
+      throw new Error("extra data");
+    }
     let offset = 0;
-    while (offset < value.length && row < height) {
+    while (offset < value.length) {
+      if (row >= height) {
+        await reader.cancel().catch(() => {});
+        throw new Error("extra data");
+      }
       const take = Math.min(stride + 1 - filled, value.length - offset);
       current.set(value.subarray(offset, offset + take), filled);
       filled += take;
@@ -150,7 +219,6 @@ export async function decodePngReduced(bytes: Uint8Array, factor: number): Promi
       }
     }
   }
-  await reader.cancel().catch(() => {});
-  if (row < height) throw new Error("truncated");
+  if (row < height || filled) throw new Error("truncated");
   return { data: out, width: outWidth, height: outHeight, colorSpace: "srgb" } as unknown as ImageData;
 }

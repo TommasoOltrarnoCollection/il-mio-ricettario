@@ -16,9 +16,10 @@ import {
   toWebp,
   wasm,
 } from "../supabase/functions/ricettario-mcp/photo-webp.ts";
-import { registerDrivePhotos } from "../supabase/functions/ricettario-mcp/drive-photos.ts";
+import { registerDrivePhotos, sourceKey } from "../supabase/functions/ricettario-mcp/drive-photos.ts";
+import { z } from "zod";
 import { registerRicettario } from "../supabase/functions/ricettario-mcp/handler.ts";
-import { decodePngReduced } from "../supabase/functions/ricettario-mcp/png-stream.ts";
+import { decodePngReduced, parsePng } from "../supabase/functions/ricettario-mcp/png-stream.ts";
 import { serveMcp } from "../supabase/functions/_shared/mcp.ts";
 
 const recipeId = "12345678-1000-4000-8000-0000000000aa";
@@ -83,10 +84,9 @@ Deno.test("conversion: WebP within 1 MiB, long side at most 1600, alpha flattene
   await rejects(toWebp(new TextEncoder().encode("x".repeat(5000))), /Formato non ammesso/);
   const broken = new Uint8Array(5000);
   broken.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0, 0, 0, 2, 0]);
-  await rejects(toWebp(broken), /non è leggibile/);
-  // Header of a 5000x4000 PNG (20 MP): refused before any decoding (limit 12.6 MP).
-  const huge = broken.slice();
-  huge.set([0, 0, 0x13, 0x88, 0, 0, 0x0f, 0xa0], 16);
+  await rejects(toWebp(broken), /PNG non valido/);
+  // Structurally valid 5000x4000 PNG (20 MP): refused before any decoding (limit 12.6 MP).
+  const huge = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAE4gAAA+gCAIAAACZe2F9AAAAC0lEQVR4nGNggAEAAAoAAX+AdF4AAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
   await rejects(toWebp(huge), /12,6 megapixel/);
 });
 
@@ -276,7 +276,7 @@ function fakeDatabase(status: string, initial: Photo[] = []) {
       if (name === "photo_upload_folder") return Promise.resolve({ data: folder.toUpperCase(), error: null });
       return {
         single: async () => {
-          const key = String(args.p_request_id);
+          const key = `${args.p_id}:${args.p_request_id}`;
           if (requests.has(key)) return { data: requests.get(key), error: null };
           if (args.p_expected_revision !== state.revision) return { data: null, error: { code: "PT409" } };
           state.photos = (args.p_patch as { photos: Photo[] }).photos;
@@ -440,7 +440,7 @@ Deno.test("associa_foto_ricetta: replaced Drive file needs a new approval; tampe
       id: recipeId, requestId, drive: driveId, revision: 4, object_path: replaced.object_path, impronta: replaced.impronta,
       provenance: "real", alt_it: "aaa", alt_en: "aaa", copertina: true, conferma_pubblicazione: false,
     });
-    match(parse(changed).errore, /già associata con dati diversi/);
+    match(parse(changed).errore, /già associata con dati o posizione diversi/);
 
     fakeDrive(publicKey, { bytes: await webpSample(800, 600), parents: [other] });
     const outside = await importa({ id: recipeId, drive: driveId, anteprima: false });
@@ -547,4 +547,72 @@ Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async
     globalThis.fetch = priorFetch;
     restore();
   }
+});
+
+Deno.test("associa_foto_ricetta: cover on repeat and reused requestId are reported, not silently accepted", async () => {
+  const { key, publicKey } = await serviceAccount();
+  const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: approved });
+  const priorFetch = driveTransport.fetch;
+  try {
+    const first = `${folder}/mcp/${recipeId}/${requestId}-${"a".repeat(20)}.webp`;
+    const draft = fakeDatabase("draft", [{ object_path: first, provenance: "real", alt_it: "aaa", alt_en: "aaa", ordinal: 0 }]);
+    const { importa, associa } = tools(draft.db);
+    fakeDrive(publicKey, { bytes: await webpSample(800, 600), parents: [approved] });
+    const photo = parse(await importa({ id: recipeId, drive: driveId, anteprima: false }));
+    const base = {
+      id: recipeId, drive: driveId, object_path: photo.object_path, impronta: photo.impronta,
+      provenance: "generated", alt_it: "aaa", alt_en: "aaa", conferma_pubblicazione: false,
+    };
+    // Linked as second photo.
+    const second = parse(await associa({ ...base, requestId, revision: 3, copertina: false }));
+    equal(second.associata, true);
+    equal(draft.state.photos[1].object_path, photo.object_path);
+    // Same photo asked again as cover: conflict, cover unchanged.
+    const cover = await associa({ ...base, requestId: "cccccccc-0000-4000-8000-000000000001", revision: 4, copertina: true });
+    match(parse(cover).errore, /posizione diversi/);
+    equal(draft.state.photos[0].object_path, first);
+    // A requestId already used for a different change: the database replays it, the tool says so.
+    const other = await importa({ id: recipeId, drive: driveId, anteprima: false });
+    ok(other);
+    fakeDrive(publicKey, { bytes: await webpSample(900, 600), parents: [approved] });
+    const another = parse(await importa({ id: recipeId, drive: driveId, anteprima: false }));
+    const replayed = await associa({
+      ...base, object_path: another.object_path, impronta: another.impronta, requestId, revision: 4, copertina: false,
+    });
+    match(parse(replayed).errore, /requestId già usato/);
+    equal(draft.state.photos.length, 2);
+  } finally {
+    driveTransport.fetch = priorFetch;
+    restore();
+  }
+});
+
+Deno.test("Drive keys can never be a requestId accepted by carica_foto_ricetta", async () => {
+  for (let i = 0; i < 200; i++) {
+    const key = await sourceKey((await sha256Hex(new TextEncoder().encode(String(i)))));
+    ok(/^[0-9a-f]{8}-[0-9a-f]{4}-0[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key), key);
+    equal(z.uuid().safeParse(key).success, false);
+  }
+});
+
+Deno.test("streamed PNG decoder: tRNS key colour for grey and RGB, 8 and 16 bit", async () => {
+  const sample = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+  const pixels = async (text: string) => Array.from((await decodePngReduced(sample(text), 1))!.data.subarray(0, 8));
+  deepStrictEqual(await pixels("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAAnRSTlMAAHaTzTgAAAAOSURBVHicY2A4wcBwAgAD7gGR95WfQwAAAABJRU5ErkJggg=="), [255, 255, 255, 255, 200, 200, 200, 255]);
+  deepStrictEqual(await pixels("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACEAAAAAAHTY67AAAAAnRSTlMAAHaTzTgAAAAPSURBVHicY2BgOMHAACIABxIBkQuMxnkAAAAASUVORK5CYII="), [255, 255, 255, 255, 200, 200, 200, 255]);
+  deepStrictEqual(await pixels("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAABnRSTlMAAAAAAABupgeRAAAAEUlEQVR4nGNgYGDgEpFjgFAAAnoAec4dRL4AAAAASUVORK5CYII="), [255, 255, 255, 255, 10, 20, 30, 255]);
+  // 16 bit: the right pixel is 0x0001 in red, not the key colour, even if it reduces to 0 in 8 bit.
+  deepStrictEqual(await pixels("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACEAIAAACtREYwAAAABnRSTlMAAAAAAABupgeRAAAAEUlEQVR4nGNggABGBiQA5gAAADEAA6Ey50wAAAAASUVORK5CYII="), [255, 255, 255, 255, 0, 0, 0, 255]);
+});
+
+Deno.test("PNG structure is validated before any allocation", async () => {
+  const sample = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+  // A chunk before IHDR (whose bytes look like a 320x320 size) is refused, never sized twice.
+  const mismatched = sample("iVBORw0KGgoAAAAKdEVYdGsAAAABQAAAAUAjOW4YAAAADUlIRFIAAAKAAAAB4AgAAAAAELqDOAAAAUFJREFUeJztwTEBAAAAwqD1T20ND6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvgyyHAABjP4IxQAAAABJRU5ErkJggg==");
+  equal(parsePng(mismatched), null);
+  equal(imageSize(mismatched, "image/png"), null);
+  await rejects(toWebp(mismatched), /PNG non valido/);
+  equal(parsePng(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgZWVgZQUAAEIAFbGAWJQ=")), null, "missing IEND");
+  equal(parsePng(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgZWVgZQUAAEIAFbGAWJUAAAAASUVORK5CYII=")), null, "bad CRC");
+  await rejects(decodePngReduced(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADUlEQVR4nGNgZWUAIwAAkAAfrNhybgAAAABJRU5ErkJggg=="), 1), /extra data/);
 });

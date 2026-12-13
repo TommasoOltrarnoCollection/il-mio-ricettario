@@ -9,7 +9,7 @@ import decodePng, { init as initPng } from "@jsquash/png/decode.js";
 import decodeJpeg, { init as initJpeg } from "@jsquash/jpeg/decode.js";
 import { simd } from "wasm-feature-detect";
 import { ToolError } from "../_shared/mcp.ts";
-import { decodePngReduced } from "./png-stream.ts";
+import { decodePngReduced, type ParsedPng, parsePng } from "./png-stream.ts";
 
 export const maxWebp = 1024 * 1024;
 export const maxSourceBytes = 20 * 1024 * 1024;
@@ -150,7 +150,10 @@ export function sniffImage(bytes: Uint8Array): SourceType | null {
 export function imageSize(bytes: Uint8Array, type: SourceType): { width: number; height: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   try {
-    if (type === "image/png") return { width: view.getUint32(16), height: view.getUint32(20) };
+    if (type === "image/png") {
+      const png = parsePng(bytes);
+      return png ? { width: png.width, height: png.height } : null;
+    }
     if (type === "image/webp") {
       const chunk = String.fromCharCode(...bytes.subarray(12, 16));
       if (chunk === "VP8X") {
@@ -367,11 +370,16 @@ export function boxReduce(image: ImageData, k: number): ImageData {
 
 const factorFor = (width: number, height: number) => Math.max(1, Math.floor(Math.max(width, height) / longSide));
 
-async function decode(bytes: Uint8Array, type: SourceType, size: { width: number; height: number }): Promise<ImageData> {
+async function decode(
+  bytes: Uint8Array,
+  type: SourceType,
+  size: { width: number; height: number },
+  png: ParsedPng | null,
+): Promise<ImageData> {
   const k = factorFor(size.width, size.height);
   try {
     if (type === "image/png") {
-      const streamed = await decodePngReduced(bytes, k);
+      const streamed = await decodePngReduced(png!, k);
       if (streamed) return streamed;
       if (size.width * size.height > maxGenericPng) {
         throw new ToolError("PNG interlacciato o in un formato raro oltre 4 megapixel: esportalo come JPEG o PNG standard.");
@@ -414,7 +422,10 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
   const type = sniffImage(bytes);
   if (!type) throw new ToolError("Formato non ammesso: usa una fotografia JPEG, PNG o WebP.");
   if (bytes.length > maxSourceBytes) throw new ToolError("La fotografia supera 20 MB.");
-  const size = imageSize(bytes, type);
+  // PNG: one strictly validated header drives the size check, the reduction and the allocations.
+  const png = type === "image/png" ? parsePng(bytes) : null;
+  if (type === "image/png" && !png) throw new ToolError("PNG non valido o danneggiato.");
+  const size = png ? { width: png.width, height: png.height } : imageSize(bytes, type);
   if (!size || !size.width || !size.height || size.width * size.height > maxPixels) {
     throw new ToolError("Dimensioni della fotografia non valide o superiori a 12,6 megapixel.");
   }
@@ -423,7 +434,7 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
   }
   await codecs();
   const orientation = type === "image/jpeg" ? 1 : containerOrientation(bytes, type);
-  const image = orient(flatten(await decode(bytes, type, size)), orientation);
+  const image = orient(flatten(await decode(bytes, type, size, png)), orientation);
   const source = { type, width: size.width, height: size.height };
   let scaled = image;
   let scaledSide = Math.max(image.width, image.height);
