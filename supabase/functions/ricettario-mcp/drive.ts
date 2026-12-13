@@ -111,7 +111,9 @@ async function accessToken() {
 
 export type DriveImage = { id: string; name: string; bytes: Uint8Array; sha256: string };
 
-export async function approvedDriveImage(input: string): Promise<DriveImage> {
+type DriveFile = { id: string; name: string; size: number; sha256Checksum?: string };
+
+async function approvedMetadata(input: string): Promise<{ file: DriveFile; headers: Record<string, string> }> {
   const id = driveFileId(input);
   const folders = approvedFolders();
   const token = await accessToken();
@@ -136,15 +138,35 @@ export async function approvedDriveImage(input: string): Promise<DriveImage> {
   if (!(Number(file.size) > 0) || Number(file.size) > maxSourceBytes) {
     throw new ToolError("La fotografia supera 20 MB o è vuota.");
   }
-  const download = await driveTransport.fetch(
-    `${api}${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`,
+  const checksum = typeof file.sha256Checksum === "string" && /^[0-9a-f]{64}$/.test(file.sha256Checksum)
+    ? file.sha256Checksum
+    : undefined;
+  return { file: { id, name: String(file.name ?? "").slice(0, 200), size: Number(file.size), sha256Checksum: checksum }, headers };
+}
+
+async function download(file: DriveFile, headers: Record<string, string>) {
+  const response = await driveTransport.fetch(
+    `${api}${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
     { headers },
   );
-  if (!download.ok) throw new ToolError("Download da Google Drive non riuscito.");
-  const bytes = await readCapped(download, maxSourceBytes, "La fotografia supera 20 MB.");
+  if (!response.ok) throw new ToolError("Download da Google Drive non riuscito.");
+  const bytes = await readCapped(response, maxSourceBytes, "La fotografia supera 20 MB.");
   const sha256 = await sha256Hex(bytes);
-  if (bytes.length !== Number(file.size) || (file.sha256Checksum && file.sha256Checksum !== sha256)) {
+  if (bytes.length !== file.size || (file.sha256Checksum && file.sha256Checksum !== sha256)) {
     throw new ToolError("Download da Google Drive incompleto: riprova.");
   }
-  return { id, name: String(file.name ?? "").slice(0, 200), bytes, sha256 };
+  return { bytes, sha256 };
+}
+
+export async function approvedDriveImage(input: string): Promise<DriveImage> {
+  const { file, headers } = await approvedMetadata(input);
+  const { bytes, sha256 } = await download(file, headers);
+  return { id: file.id, name: file.name, bytes, sha256 };
+}
+
+// SHA-256 of an approved original, from Drive's checksum when available
+// (no download), otherwise by downloading it.
+export async function approvedDriveSha(input: string) {
+  const { file, headers } = await approvedMetadata(input);
+  return file.sha256Checksum ?? (await download(file, headers)).sha256;
 }

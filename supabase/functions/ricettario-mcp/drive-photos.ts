@@ -9,8 +9,8 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { type Database, message, safeTool, ToolError } from "../_shared/mcp.ts";
 import { check, maxImage, recipe } from "./handler.ts";
-import { approvedDriveImage } from "./drive.ts";
-import { previewWebp, sha256Hex, sniffImage, toWebp } from "./photo-webp.ts";
+import { approvedDriveImage, approvedDriveSha } from "./drive.ts";
+import { imageSize, previewWebp, sha256Hex, sniffImage, toWebp } from "./photo-webp.ts";
 
 // Plain schemas (no transforms, so the published JSON Schema stays exact); IDs are lowercased below.
 const uuid = z.uuid();
@@ -41,10 +41,12 @@ async function storedWebp(db: Database, path: string) {
   if (data.size > maxImage) return null;
   const bytes = new Uint8Array(await data.arrayBuffer());
   if (bytes.length > maxImage || sniffImage(bytes) !== "image/webp") return null;
+  const size = imageSize(bytes, "image/webp");
+  if (!size || Math.max(size.width, size.height) > 1600) return null;
   return { bytes, sha256: await sha256Hex(bytes) };
 }
 
-async function preview(source: ImageData | Uint8Array) {
+async function preview(source: Uint8Array) {
   try {
     return { type: "image" as const, data: Buffer.from(await previewWebp(source)).toString("base64"), mimeType: "image/webp" };
   } catch {
@@ -79,24 +81,26 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       const key = await sourceKey(source.sha256);
 
       // Already prepared from the same original: reuse it without converting again.
+      // Every candidate is checked by content; a name alone is never trusted.
       const { data: listed, error: listError } = await db.storage.from(bucket).list(prefix, { limit: 20, search: key });
       if (listError) throw new ToolError("Archivio fotografico non raggiungibile.");
-      const named = listed?.map((item) => item.name).find((name) => new RegExp(`^${key}-[0-9a-f]{20}\\.webp$`).test(name));
-      let path: string;
+      const candidates = (listed ?? []).map((item) => item.name)
+        .filter((name) => new RegExp(`^${key}-[0-9a-f]{20}\\.webp$`).test(name)).sort();
+      let path = "";
       let stored: { bytes: Uint8Array; sha256: string } | null = null;
-      let pixels: ImageData | Uint8Array;
-      let details: Record<string, unknown>;
+      let details: Record<string, unknown> = {};
       let duplicate = false;
-      if (named) {
-        path = `${prefix}/${named}`;
-        stored = await storedWebp(db, path);
-        if (!stored || !named.endsWith(`-${stored.sha256.slice(0, 20)}.webp`)) {
-          throw new ToolError("La copia già preparata non è integra: contatta Tommaso.");
+      for (const name of candidates) {
+        const found = await storedWebp(db, `${prefix}/${name}`);
+        if (found && name.endsWith(`-${found.sha256.slice(0, 20)}.webp`)) {
+          path = `${prefix}/${name}`;
+          stored = found;
+          duplicate = true;
+          details = { byte: found.bytes.length };
+          break;
         }
-        duplicate = true;
-        pixels = stored.bytes;
-        details = { byte: stored.bytes.length };
-      } else {
+      }
+      if (!stored) {
         const webp = await toWebp(source.bytes);
         const sha256 = await sha256Hex(webp.bytes);
         path = `${prefix}/${key}-${sha256.slice(0, 20)}.webp`;
@@ -111,7 +115,6 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
           duplicate = true;
         }
         stored = { bytes: webp.bytes, sha256 };
-        pixels = webp.image;
         details = { byte: webp.bytes.length, larghezza: webp.width, altezza: webp.height, qualita: webp.quality };
       }
 
@@ -123,18 +126,28 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
         associata: linked,
         stato_ricetta: row.status,
         revision: row.revision,
+        anteprima_disponibile: anteprima,
         fonte: { drive_id: source.id, nome: source.name, sha256: source.sha256 },
         webp: details,
         prossimo_passo: linked
           ? "La foto è già associata a questa ricetta."
-          : "Mostra l'anteprima a Tommaso; dopo il suo OK usa associa_foto_ricetta con object_path e impronta.",
+          : "Mostra l'anteprima a Tommaso; dopo il suo OK usa associa_foto_ricetta con drive, object_path e impronta.",
       };
       const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
         { type: "text", text: JSON.stringify(result) },
       ];
-      if (anteprima) {
-        const image = await preview(pixels);
-        if (image) content.push(image);
+      // The preview is decoded from the final WebP: exactly what would be published.
+      const image = anteprima ? await preview(stored.bytes) : null;
+      if (image) content.push(image);
+      if (anteprima && !image) {
+        content[0] = {
+          type: "text",
+          text: JSON.stringify({
+            ...result,
+            anteprima_disponibile: false,
+            prossimo_passo: "Anteprima non disponibile: non associare la foto finché Tommaso non l'ha vista.",
+          }),
+        };
       }
       return { content };
     }),
@@ -144,7 +157,8 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
     "associa_foto_ricetta",
     {
       description:
-        "Collega alla ricetta una foto preparata con importa_foto_drive, indicando object_path e impronta restituiti, " +
+        "Collega alla ricetta una foto preparata con importa_foto_drive, indicando lo stesso drive e object_path e " +
+          "impronta restituiti, " +
         "la revisione attuale, la provenienza e i testi alternativi IT/EN. La foto collegata è controllata byte per " +
         "byte contro l'impronta. Se la ricetta è già pubblicata la foto diventa subito visibile sul sito: usa " +
         "conferma_pubblicazione=true solo dopo l'OK esplicito di Tommaso sull'anteprima. Nelle bozze resta privata " +
@@ -153,6 +167,7 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
         id: uuid,
         requestId: uuid,
         revision: z.number().int().positive(),
+        drive: z.string().trim().min(20).max(500),
         object_path: z.string().max(300),
         impronta,
         provenance: z.enum(["real", "generated"]),
@@ -176,8 +191,19 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       }
       const row = await recipe(db, { id });
       const published = row.status === "published";
-      // Retry after a saved association (even with a lost response): already done.
-      if (row.recipe_photos.some((entry) => entry.object_path === path)) {
+      // Retry after a saved association (even with a lost response): already done,
+      // but only if it is the same photo with the same data; otherwise a conflict.
+      const present = row.recipe_photos.find((entry) => entry.object_path === path);
+      if (present) {
+        const current = await storedWebp(db, path);
+        if (
+          !current || current.sha256 !== input.impronta || present.provenance !== input.provenance ||
+          present.alt_it !== input.alt_it || present.alt_en !== input.alt_en
+        ) {
+          throw new ToolError(
+            "La foto è già associata con dati diversi: rileggi la ricetta e usa modifica_ricetta per cambiarli.",
+          );
+        }
         return message({
           object_path: path,
           associata: true,
@@ -194,6 +220,11 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       }
       if (row.revision !== input.revision) {
         throw new ToolError("Revisione in conflitto. Rileggi la ricetta prima di associare la foto.");
+      }
+      // The object must come from this approved Drive original (same derivation as the import).
+      const key = await sourceKey(await approvedDriveSha(input.drive));
+      if (!path.split("/").at(-1)!.startsWith(`${key}-`)) {
+        throw new ToolError("La foto preparata non deriva da questo file Drive approvato: ripeti importa_foto_drive.");
       }
       const stored = await storedWebp(db, path);
       if (!stored) throw new ToolError("Foto preparata non trovata: ripeti importa_foto_drive.");

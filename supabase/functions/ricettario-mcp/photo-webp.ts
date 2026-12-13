@@ -7,15 +7,19 @@ import encodeWebp, { init as initWebpEncode } from "@jsquash/webp/encode.js";
 import decodeWebp, { init as initWebpDecode } from "@jsquash/webp/decode.js";
 import decodePng, { init as initPng } from "@jsquash/png/decode.js";
 import decodeJpeg, { init as initJpeg } from "@jsquash/jpeg/decode.js";
-import resize, { initResize } from "@jsquash/resize";
 import { simd } from "wasm-feature-detect";
 import { ToolError } from "../_shared/mcp.ts";
+import { decodePngReduced } from "./png-stream.ts";
 
 export const maxWebp = 1024 * 1024;
 export const maxSourceBytes = 20 * 1024 * 1024;
-// 16 MP (4096 x 4096): a decoded RGBA frame is 64 MiB, so decoding, one resized
-// copy and the encoder stay well inside the 256 MB Edge worker. 12 MP phone photos pass.
-export const maxPixels = 4096 * 4096;
+// 12.6 MP (4096 x 3072, 12 MP phone photos pass). PNG is decoded as a stream and
+// reduced row by row; JPEG and WebP use a fresh decoder per photo, released right
+// after; resampling is done in JS (areaResize). Measured peaks: docs/ANTONINO-FOTO-DRIVE.md.
+export const maxPixels = 4096 * 3072;
+// Fine resize target and the generic PNG decoder's limit (interlaced or unusual PNGs).
+const longSide = 1600;
+const maxGenericPng = 4_000_000;
 const minSide = 320;
 
 type Wasm = { path: string; sha256: string };
@@ -39,10 +43,6 @@ export const wasm = {
   jpeg: {
     path: "jpeg@1.6.0/codec/dec/mozjpeg_dec.wasm",
     sha256: "a7c4b12169817e779ff4af137981393ae924944e167ad1bd95747c9199162d3e",
-  },
-  resize: {
-    path: "resize@2.1.1/lib/resize/pkg/squoosh_resize_bg.wasm",
-    sha256: "5b1f702d502c4d0a70b99f78691bd554d566ba95859e4c57af5435955a1d74a5",
   },
 } satisfies Record<string, Wasm>;
 const mirrors = ["https://cdn.jsdelivr.net/npm/@jsquash/", "https://unpkg.com/@jsquash/"];
@@ -97,27 +97,34 @@ export async function compile(entry: Wasm) {
   throw new ToolError("Convertitore fotografico non disponibile: riprova tra qualche minuto.");
 }
 
+let compiled: { jpeg: WebAssembly.Module; webp: WebAssembly.Module } | undefined;
 let ready: Promise<void> | undefined;
 export function codecs() {
   ready ??= (async () => {
     const scope = globalThis as unknown as Record<string, unknown>;
     scope.ImageData ??= class {
-      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data;
+        this.width = width;
+        this.height = height;
+      }
     };
     const useSimd = await simd();
-    const [encoder, webp, png, jpeg, resizer] = await Promise.all([
+    const [encoder, webp, png, jpeg] = await Promise.all([
       compile(useSimd ? wasm.webpEncodeSimd : wasm.webpEncode),
       compile(wasm.webpDecode),
       compile(wasm.png),
       compile(wasm.jpeg),
-      compile(wasm.resize),
     ]);
+    compiled = { jpeg, webp };
     await Promise.all([
       initWebpEncode(encoder),
       initWebpDecode(webp),
       initPng(png),
       initJpeg(jpeg),
-      initResize(resizer),
     ]);
   })().catch((error) => {
     ready = undefined;
@@ -225,8 +232,9 @@ export function containerOrientation(bytes: Uint8Array, type: SourceType) {
     if (type === "image/png") {
       for (let at = 8; at + 12 <= bytes.length;) {
         const length = view.getUint32(at);
+        if (at + 12 + length > bytes.length) return 1;
         if (name(at + 4) === "eXIf") return tiffOrientation(bytes.subarray(at + 8, at + 8 + length));
-        if (name(at + 4) === "IDAT" || name(at + 4) === "IEND") return 1;
+        if (name(at + 4) === "IEND") return 1;
         at += 12 + length;
       }
     }
@@ -272,21 +280,120 @@ export function orient(image: ImageData, orientation: number): ImageData {
   return { data: out, width: outWidth, height: outHeight, colorSpace: "srgb" } as unknown as ImageData;
 }
 
-async function decode(bytes: Uint8Array, type: SourceType): Promise<ImageData> {
-  // No extra copy when the view covers its whole buffer (the usual case).
-  const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-    ? bytes.buffer as ArrayBuffer
-    : bytes.slice().buffer;
+// Area-average resampling (each output pixel is the exact coverage-weighted mean
+// of the source pixels under it): good antialiasing for photo downscaling, done
+// row by row in JS so only two float rows are held. Never upscales.
+export function areaResize(image: ImageData, width: number, height: number): ImageData {
+  if (width >= image.width && height >= image.height) return image;
+  const source = image.data;
+  const scaleX = image.width / width;
+  const scaleY = image.height / height;
+  // Horizontal weights per output column.
+  const starts = new Int32Array(width);
+  const counts = new Int32Array(width);
+  const weights: number[] = [];
+  for (let x = 0; x < width; x++) {
+    const x0 = x * scaleX, x1 = x0 + scaleX;
+    starts[x] = Math.floor(x0);
+    const end = Math.min(image.width, Math.ceil(x1));
+    counts[x] = end - starts[x];
+    for (let sx = starts[x]; sx < end; sx++) weights.push(Math.min(x1, sx + 1) - Math.max(x0, sx));
+  }
+  const weightTable = Float32Array.from(weights);
+  const row = new Float32Array(width * 3);
+  const sums = new Float32Array(width * 3);
+  const out = new Uint8ClampedArray(width * height * 4);
+  const area = scaleX * scaleY;
+  for (let y = 0; y < height; y++) {
+    const y0 = y * scaleY, y1 = y0 + scaleY;
+    sums.fill(0);
+    for (let sy = Math.floor(y0); sy < Math.min(image.height, Math.ceil(y1)); sy++) {
+      const wy = Math.min(y1, sy + 1) - Math.max(y0, sy);
+      const line = sy * image.width * 4;
+      for (let x = 0, w = 0; x < width; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let n = 0, at = line + starts[x] * 4; n < counts[x]; n++, at += 4, w++) {
+          const weight = weightTable[w];
+          r += source[at] * weight;
+          g += source[at + 1] * weight;
+          b += source[at + 2] * weight;
+        }
+        row[x * 3] = r;
+        row[x * 3 + 1] = g;
+        row[x * 3 + 2] = b;
+      }
+      for (let i = 0; i < row.length; i++) sums[i] += row[i] * wy;
+    }
+    const base = y * width * 4;
+    for (let x = 0; x < width; x++) {
+      out[base + x * 4] = Math.round(sums[x * 3] / area);
+      out[base + x * 4 + 1] = Math.round(sums[x * 3 + 1] / area);
+      out[base + x * 4 + 2] = Math.round(sums[x * 3 + 2] / area);
+      out[base + x * 4 + 3] = 255;
+    }
+  }
+  return { data: out, width, height, colorSpace: "srgb" } as unknown as ImageData;
+}
+
+// Integer box reduction: averages k x k blocks. Cheap, and it bounds what the
+// area resampling has to hold (used for streamed PNG and the generic PNG decoder).
+export function boxReduce(image: ImageData, k: number): ImageData {
+  if (k <= 1) return image;
+  const width = Math.max(1, Math.floor(image.width / k));
+  const height = Math.max(1, Math.floor(image.height / k));
+  const out = new Uint8ClampedArray(width * height * 4);
+  const source = image.data;
+  const area = k * k;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let dy = 0; dy < k; dy++) {
+        let at = ((y * k + dy) * image.width + x * k) * 4;
+        for (let dx = 0; dx < k; dx++, at += 4) {
+          r += source[at];
+          g += source[at + 1];
+          b += source[at + 2];
+        }
+      }
+      const to = (y * width + x) * 4;
+      out[to] = Math.round(r / area);
+      out[to + 1] = Math.round(g / area);
+      out[to + 2] = Math.round(b / area);
+      out[to + 3] = 255;
+    }
+  }
+  return { data: out, width, height, colorSpace: "srgb" } as unknown as ImageData;
+}
+
+const factorFor = (width: number, height: number) => Math.max(1, Math.floor(Math.max(width, height) / longSide));
+
+async function decode(bytes: Uint8Array, type: SourceType, size: { width: number; height: number }): Promise<ImageData> {
+  const k = factorFor(size.width, size.height);
   try {
-    // preserveOrientation=true makes the decoder honour the EXIF orientation,
-    // so phone photos come out upright (verified with orientation 6).
-    const image = type === "image/png"
-      ? await decodePng(buffer)
-      : type === "image/jpeg"
-      ? await decodeJpeg(buffer, { preserveOrientation: true })
-      : await decodeWebp(buffer);
-    return image as ImageData;
-  } catch {
+    if (type === "image/png") {
+      const streamed = await decodePngReduced(bytes, k);
+      if (streamed) return streamed;
+      if (size.width * size.height > maxGenericPng) {
+        throw new ToolError("PNG interlacciato o in un formato raro oltre 4 megapixel: esportalo come JPEG o PNG standard.");
+      }
+      return boxReduce(flatten(await decodePng(bytes.slice().buffer) as ImageData), k);
+    }
+    // A fresh decoder instance per photo: its WebAssembly memory (which only
+    // grows) is released with the instance instead of staying at the peak.
+    if (type === "image/jpeg") {
+      await initJpeg(compiled!.jpeg);
+      // preserveOrientation=true makes the decoder honour the EXIF orientation,
+      // so phone photos come out upright (verified with orientation 6).
+      const full = await decodeJpeg(bytes.slice().buffer, { preserveOrientation: true }) as ImageData;
+      await initJpeg(compiled!.jpeg);
+      return flatten(full);
+    }
+    await initWebpDecode(compiled!.webp);
+    const full = await decodeWebp(bytes.slice().buffer) as ImageData;
+    await initWebpDecode(compiled!.webp);
+    return flatten(full);
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
     throw new ToolError("La fotografia non è leggibile: il file è danneggiato o in un formato non gestito.");
   }
 }
@@ -309,27 +416,21 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
   if (bytes.length > maxSourceBytes) throw new ToolError("La fotografia supera 20 MB.");
   const size = imageSize(bytes, type);
   if (!size || !size.width || !size.height || size.width * size.height > maxPixels) {
-    throw new ToolError("Dimensioni della fotografia non valide o superiori a 16 megapixel.");
+    throw new ToolError("Dimensioni della fotografia non valide o superiori a 12,6 megapixel.");
   }
   if (Math.min(size.width, size.height) < minSide) {
     throw new ToolError(`La fotografia è troppo piccola: il lato corto deve essere di almeno ${minSide} pixel.`);
   }
   await codecs();
   const orientation = type === "image/jpeg" ? 1 : containerOrientation(bytes, type);
-  const image = orient(flatten(await decode(bytes, type)), orientation);
-  const source = { type, width: image.width, height: image.height };
+  const image = orient(flatten(await decode(bytes, type, size)), orientation);
+  const source = { type, width: size.width, height: size.height };
   let scaled = image;
   let scaledSide = Math.max(image.width, image.height);
   for (const [side, quality] of ladder) {
     if (Math.max(image.width, image.height) > side && scaledSide !== side) {
       const ratio = side / Math.max(image.width, image.height);
-      scaled = await resize(image, {
-        width: Math.max(1, Math.round(image.width * ratio)),
-        height: Math.max(1, Math.round(image.height * ratio)),
-        method: "lanczos3",
-        premultiply: false,
-        linearRGB: false,
-      }) as ImageData;
+      scaled = areaResize(image, Math.max(1, Math.round(image.width * ratio)), Math.max(1, Math.round(image.height * ratio)));
       scaledSide = side;
     }
     // Only pixels are encoded: EXIF, GPS, XMP and ICC metadata are dropped.
@@ -344,14 +445,18 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
 // Small preview from pixels already in memory, or from a stored WebP.
 export async function previewWebp(input: ImageData | Uint8Array, side = 480) {
   await codecs();
-  const image = input instanceof Uint8Array ? await decodeWebp(input.slice().buffer) as ImageData : input;
+  let image: ImageData;
+  if (input instanceof Uint8Array) {
+    const size = sniffImage(input) === "image/webp" ? imageSize(input, "image/webp") : null;
+    // Only WebP produced by this pipeline (long side <= 1600) is decoded here.
+    if (!size || Math.max(size.width, size.height) > longSide) throw new ToolError("Anteprima non disponibile.");
+    await initWebpDecode(compiled!.webp);
+    image = await decodeWebp(input.slice().buffer) as ImageData;
+    await initWebpDecode(compiled!.webp);
+  } else {
+    image = input;
+  }
   const ratio = Math.min(1, side / Math.max(image.width, image.height));
-  const small = ratio < 1
-    ? await resize(image, {
-      width: Math.max(1, Math.round(image.width * ratio)),
-      height: Math.max(1, Math.round(image.height * ratio)),
-      method: "triangle",
-    }) as ImageData
-    : image;
+  const small = areaResize(image, Math.max(1, Math.round(image.width * ratio)), Math.max(1, Math.round(image.height * ratio)));
   return new Uint8Array(await encodeWebp(small, { quality: 60, method: 2 }));
 }

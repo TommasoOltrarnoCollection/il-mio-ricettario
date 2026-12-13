@@ -121,7 +121,9 @@ function normalized(input: string) {
   return input.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-export function registerRicettario(server: McpServer, db: Database) {
+// photoGate (Antonino): new photos on a published recipe only through
+// associa_foto_ricetta, which checks the approved file and asks for confirmation.
+export function registerRicettario(server: McpServer, db: Database, options: { photoGate?: boolean } = {}) {
   server.registerTool(
     "ricerca_ricette",
     {
@@ -220,7 +222,19 @@ export function registerRicettario(server: McpServer, db: Database) {
       "Modifica campi della ricetta con revisione obbligatoria. Le liste fornite sostituiscono le liste del campo. Per ricette pubbliche, conferma con l’utente prima di salvare e usa reviewed per traduzioni effettivamente revisionate.",
     inputSchema: z.object({ ...editInput, campi: patch }),
     annotations: { destructiveHint: true, idempotentHint: true },
-  }, safeTool(({ campi, ...input }) => edit(db, input, campi, false)));
+  }, safeTool(async ({ campi, ...input }) => {
+    if (options.photoGate && campi.photos) {
+      const row = await recipe(db, { id: input.id });
+      const known = new Set(row.recipe_photos.map((entry) => entry.object_path));
+      if (row.status === "published" && campi.photos.some((entry) => !known.has(entry.object_path))) {
+        throw new ToolError(
+          "Per aggiungere una foto a una ricetta pubblicata usa associa_foto_ricetta, dopo l'OK di Tommaso. " +
+            "Con modifica_ricetta puoi riordinare, togliere o aggiornare i testi delle foto già presenti.",
+        );
+      }
+    }
+    return edit(db, input, campi, false);
+  }));
 
   server.registerTool(
     "aggiorna_traduzione",

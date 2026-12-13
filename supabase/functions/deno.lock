@@ -3,7 +3,6 @@
   "specifiers": {
     "npm:@jsquash/jpeg@1.6.0": "1.6.0",
     "npm:@jsquash/png@3.1.1": "3.1.1",
-    "npm:@jsquash/resize@2.1.1": "2.1.1",
     "npm:@jsquash/webp@1.5.0": "1.5.0",
     "npm:@micsob/bring-api-client@3.0.1": "3.0.1",
     "npm:@modelcontextprotocol/server@2.4.0": "2.4.0",
@@ -18,9 +17,6 @@
     },
     "@jsquash/png@3.1.1": {
       "integrity": "sha512-C10pc+0H6j0h8fENOfnGOvkXCmvpSQTDGlfGd0sHphZhPSGTyLjIrHba0FaZZdsKqA/wlmhYicUHb92vfZphaw=="
-    },
-    "@jsquash/resize@2.1.1": {
-      "integrity": "sha512-0R5UL1ZLHUT+carjVikcE1QfA+kfNQ2YamYyGVRmhfh4zttU5EY3bQBGxPIPtY2xIAw1P4Kgyxm2xrceRw1r2w=="
     },
     "@jsquash/webp@1.5.0": {
       "integrity": "sha512-KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw==",
@@ -115,7 +111,6 @@
     "dependencies": [
       "npm:@jsquash/jpeg@1.6.0",
       "npm:@jsquash/png@3.1.1",
-      "npm:@jsquash/resize@2.1.1",
       "npm:@jsquash/webp@1.5.0",
       "npm:@micsob/bring-api-client@3.0.1",
       "npm:@modelcontextprotocol/server@2.4.0",

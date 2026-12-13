@@ -5,7 +5,7 @@ import { registerLab } from "../ricettario-mcp/lab.ts";
 import { registerDrivePhotos } from "../ricettario-mcp/drive-photos.ts";
 
 Deno.serve(serveMcp("antonino", (server, db) => {
-  registerRicettario(server, db);
+  registerRicettario(server, db, { photoGate: true });
   registerCategories(server, db);
   registerLab(server, db);
   registerDrivePhotos(server, db);

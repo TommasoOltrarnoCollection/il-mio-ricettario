@@ -8,11 +8,11 @@ Antonino passa solo l'**ID o il link Drive** della fotografia approvata. La funz
 
 1. legge i metadati del file con un **account di servizio Google** (scope `drive.readonly`); il file deve trovarsi direttamente in una delle cartelle elencate in `RICETTARIO_DRIVE_FOLDERS`; l'account vede solo ciò che Tommaso gli ha condiviso come Visualizzatore;
 2. scarica il binario (massimo 20 MB, lunghezza e SHA-256 verificati);
-3. riconosce il formato dal contenuto (JPEG, PNG, WebP); rifiuta HEIC, AVIF, SVG e qualunque altro file; limita a 16 megapixel, lato corto minimo 320 px;
-4. applica l'orientamento EXIF, appiattisce la trasparenza su bianco, ridimensiona a 1600 px sul lato lungo e codifica in **WebP ≤ 1 MiB** (scala di qualità 82 → 62); nessun metadato (EXIF, GPS, XMP, ICC) passa nel risultato;
+3. riconosce il formato dal contenuto (JPEG, PNG, WebP); rifiuta HEIC, AVIF, SVG e qualunque altro file; limita a 12,6 megapixel (4096×3072), lato corto minimo 320 px;
+4. applica l'orientamento EXIF (JPEG, PNG e WebP), appiattisce la trasparenza su bianco, ricampiona per media d'area a 1600 px sul lato lungo e codifica in **WebP ≤ 1 MiB** (scala di qualità 82 → 62); nessun metadato (EXIF, GPS, XMP, ICC) passa nel risultato. I PNG sono decodificati a flusso con riduzione riga per riga; JPEG e WebP usano un decodificatore nuovo per ogni foto, rilasciato subito dopo;
 5. salva nel bucket privato `recipe-photos` con l'identità OAuth di chi chiama (RLS invariata), nel percorso deterministico `‹cartella editore›/mcp/‹ricetta›/‹chiave dall'originale›-‹impronta 20›.webp` già riconosciuto dal sito: importazioni ripetute o simultanee dello stesso originale convergono sullo stesso oggetto, verificato per contenuto;
 6. riconosce i **duplicati** senza riconvertire; un'associazione già salvata (anche con risposta persa) viene riconosciuta prima del controllo di revisione;
-7. restituisce `object_path`, l'**impronta** SHA-256 completa del WebP e un'anteprima: la foto resta privata. Il collegamento avviene solo con `associa_foto_ricetta`, che verifica byte per byte l'oggetto archiviato contro l'impronta approvata (un file Drive sostituito produce un oggetto e un'impronta diversi e richiede una nuova approvazione). Per le ricette **pubblicate** serve `conferma_pubblicazione=true` dopo l'OK esplicito di Tommaso.
+7. restituisce `object_path`, l'**impronta** SHA-256 completa del WebP e un'anteprima: la foto resta privata. Il collegamento avviene solo con `associa_foto_ricetta`, che verifica byte per byte l'oggetto archiviato contro l'impronta approvata (un file Drive sostituito produce un oggetto e un'impronta diversi e richiede una nuova approvazione). `associa_foto_ricetta` richiede anche l'ID Drive e verifica che il nome dell'oggetto derivi dall'originale approvato che Drive serve in quel momento: oggetti caricati per altre vie o di un file sostituito sono rifiutati. Per le ricette **pubblicate** serve `conferma_pubblicazione=true` dopo l'OK esplicito di Tommaso; in Antonino `modifica_ricetta` non può aggiungere foto nuove a una ricetta pubblicata (può riordinarle, toglierle o aggiornarne i testi).
 
 Il risultato contiene percorso, dimensioni, qualità, impronte e una piccola anteprima (≈ 5–40 KB) da mostrare a Tommaso. Nessun Base64 fornito dal modello.
 
@@ -36,3 +36,19 @@ Revoca: eliminare la chiave o l'account di servizio, oppure togliere la condivis
 ## Collaudo
 - Test: `tests/mcp_photo_test.ts` (link e ID Drive, formati, conversione, orientamento, codec alterati, token firmato in sola lettura, cartelle non approvate, 403/404, dimensioni e integrità, preparazione, duplicati, conferma per le pubblicate, ordine con copertina).
 - Collaudo reale: fotografia della vellutata di piselli dalla cartella «Foto approvate Antonino», preparata senza associazione (la ricetta è già pubblicata).
+
+## Consumi misurati (Node 26 / V8, incremento rispetto al processo a riposo)
+
+| Sorgente | Uscita | Memoria di picco | CPU |
+|---|---|---|---|
+| PNG 1024×1536 (foto generate) | 1024×1536 | +67 MB | 0,4–0,6 s |
+| WebP 1024×1536 | 1024×1536 | +52 MB | 0,4–0,5 s |
+| JPEG 6 MP | 1600×1067 | +99 MB | 0,7 s |
+| JPEG 12 MP | 1600×1200 | +115 MB | 0,85 s |
+| PNG 12 MP (RGB o RGBA) | 1600×1200 | +99/106 MB | 1,05 s |
+
+Limiti Supabase Edge: 256 MB di memoria e 2 s di CPU per richiesta. Da confermare sul runtime ospitato con la foto reale del collaudo.
+
+## Limiti noti
+- Il sito non mostra ancora la provenienza (reale/generata) delle foto: lacuna del frontend preesistente.
+- Un autore può comunque caricare e associare foto alle **bozze** con `carica_foto_ricetta` e `modifica_ricetta`, come prima.
