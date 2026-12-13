@@ -256,7 +256,9 @@ Deno.test("Drive: read-only token, approved folders only, integrity checks", asy
 });
 
 type Photo = { object_path: string; provenance: string; alt_it: string; alt_en: string; ordinal: number };
-// Mirrors the database: revision grows on each save and request IDs are replayed.
+// Mirrors the database: revision grows on each save; a request ID (per author,
+// as in private.recipe_requests) is replayed only with the same content, otherwise
+// save_recipe raises "idempotency key reused with different content".
 function fakeDatabase(status: string, initial: Photo[] = []) {
   const objects = new Map<string, Uint8Array>();
   const requests = new Map<string, unknown>();
@@ -276,14 +278,19 @@ function fakeDatabase(status: string, initial: Photo[] = []) {
       if (name === "photo_upload_folder") return Promise.resolve({ data: folder.toUpperCase(), error: null });
       return {
         single: async () => {
-          const key = `${args.p_id}:${args.p_request_id}`;
-          if (requests.has(key)) return { data: requests.get(key), error: null };
+          const key = String(args.p_request_id);
+          const payload = JSON.stringify([args.p_id, args.p_expected_revision, args.p_patch, args.p_publish]);
+          const known = requests.get(key) as { payload: string; saved: unknown } | undefined;
+          if (known && known.payload !== payload) {
+            return { data: null, error: { code: "P0001", message: "idempotency key reused with different content" } };
+          }
+          if (known) return { data: known.saved, error: null };
           if (args.p_expected_revision !== state.revision) return { data: null, error: { code: "PT409" } };
           state.photos = (args.p_patch as { photos: Photo[] }).photos;
           state.revision += 1;
           state.saves += 1;
           const saved = { saved_id: recipeId, saved_revision: state.revision, saved_status: status };
-          requests.set(key, saved);
+          requests.set(key, { payload, saved });
           return { data: saved, error: null };
         },
       };
@@ -614,5 +621,10 @@ Deno.test("PNG structure is validated before any allocation", async () => {
   await rejects(toWebp(mismatched), /PNG non valido/);
   equal(parsePng(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgZWVgZQUAAEIAFbGAWJQ=")), null, "missing IEND");
   equal(parsePng(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGNgZWVgZQUAAEIAFbGAWJUAAAAASUVORK5CYII=")), null, "bad CRC");
+  // A tRNS byte changed without fixing its CRC (ancillary but it changes the pixels).
+  const grey = sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAAnRSTlMAAHaTzTgAAAAOSURBVHicY2A4wcBwAgAD7gGR95WfQwAAAABJRU5ErkJggg==");
+  const trns = grey.findIndex((_, at) => String.fromCharCode(...grey.subarray(at, at + 4)) === "tRNS");
+  grey[trns + 5] ^= 0xc8;
+  equal(parsePng(grey), null, "tRNS with bad CRC");
   await rejects(decodePngReduced(sample("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADUlEQVR4nGNgZWUAIwAAkAAfrNhybgAAAABJRU5ErkJggg=="), 1), /extra data/);
 });

@@ -37,7 +37,9 @@ Revoca: eliminare la chiave o l'account di servizio, oppure togliere la condivis
 - Test: `tests/mcp_photo_test.ts` (link e ID Drive, formati, conversione, orientamento, codec alterati, token firmato in sola lettura, cartelle non approvate, 403/404, dimensioni e integrità, preparazione, duplicati, conferma per le pubblicate, ordine con copertina).
 - Collaudo reale: fotografia della vellutata di piselli dalla cartella «Foto approvate Antonino», preparata senza associazione (la ricetta è già pubblicata).
 
-## Consumi misurati (Node 26 / V8, incremento rispetto al processo a riposo)
+## Consumi misurati
+
+Node 26 / V8, heap limitato a 96 MB, picco RSS campionato da un thread separato, una foto per processo; incremento rispetto al processo a riposo (circa 113 MB). Massimo osservato su più esecuzioni.
 
 | Sorgente | Uscita | Memoria di picco | CPU |
 |---|---|---|---|
@@ -45,11 +47,13 @@ Revoca: eliminare la chiave o l'account di servizio, oppure togliere la condivis
 | WebP 1024×1536 | 1024×1536 | +52 MB | 0,4–0,5 s |
 | JPEG 6 MP | 1600×1067 | +99 MB | 0,7 s |
 | JPEG 12 MP | 1600×1200 | +115 MB | 0,85 s |
-| PNG 12 MP (RGB o RGBA) | 1600×1200 | +99/106 MB | 1,05 s |
+| PNG 12 MP RGB | 1600×1200 | +106 MB | 1,0 s |
+| PNG 12 MP RGBA | 1600×1200 | +130 MB | 1,05 s |
+| PNG 3000×2000 | 1600×1067 | +109 MB | 0,85 s |
 
 Limiti Supabase Edge: 256 MB di memoria e 2 s di CPU **per worker** (un worker può servire richieste consecutive o simultanee). Da confermare sul runtime ospitato: foto reale del collaudo, importazioni consecutive e simultanee, WebP da 12 MP e immagini difficili da comprimere.
 
-I PNG sono validati in modo rigoroso prima di ogni allocazione: firma, IHDR primo e unico (13 byte), CRC dei chunk critici, IDAT consecutivi, IEND finale, al massimo 20.000 chunk; il flusso compresso deve terminare regolarmente senza dati in eccesso. La trasparenza tRNS è applicata anche ai PNG in scala di grigi e RGB, confrontata alla profondità originale.
+I PNG sono validati in modo rigoroso prima di ogni allocazione: firma, IHDR primo e unico (13 byte), CRC di tutti i chunk, un solo tRNS coerente con il tipo di colore, IDAT consecutivi, IEND finale, al massimo 20.000 chunk; il flusso compresso deve terminare regolarmente senza dati in eccesso. La trasparenza tRNS è applicata anche ai PNG in scala di grigi e RGB, confrontata alla profondità originale.
 
 ## Limiti noti
 - Il sito non mostra ancora la provenienza (reale/generata) delle foto: lacuna del frontend preesistente.

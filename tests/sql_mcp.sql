@@ -34,6 +34,23 @@ begin
     raise exception 'Stale update accepted';
   exception when sqlstate 'PT409' then null;
   end;
+  -- The same author reusing a request ID with different content is refused, on the
+  -- same recipe and on another one (private.recipe_requests is keyed by author).
+  begin
+    perform public.mcp_edit_recipe(recipe,1,'{"category":"primi"}',false,'12345678-1000-4000-8000-000000000004');
+    raise exception 'Reused request id accepted on the same recipe';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'idempotency key reused with different content' then raise; end if;
+  end;
+  begin
+    perform public.mcp_edit_recipe(
+      (select saved_id from public.save_recipe(jsonb_build_object('slug','mcp-second','category','primi',
+        'it','{"title":"Seconda ricetta"}'::jsonb), null, false, gen_random_uuid())),
+      1,'{"en":{"title":"English draft"}}',false,'12345678-1000-4000-8000-000000000004');
+    raise exception 'Reused request id accepted on another recipe';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'idempotency key reused with different content' then raise; end if;
+  end;
   begin
     perform public.mcp_edit_recipe(recipe,3,'{"source_key":"changed"}',false,gen_random_uuid());
     raise exception 'Private source could be replaced';

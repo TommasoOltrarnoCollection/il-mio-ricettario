@@ -258,16 +258,18 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
         p_publish: false,
         p_request_id: requestId,
       }).single();
+      if (error?.message?.includes("idempotency key reused with different content")) {
+        throw new ToolError(
+          "requestId già usato per un'altra modifica: la foto non è stata associata. Riprova con un nuovo requestId.",
+        );
+      }
       check(error);
-      // The database replays a known requestId even if the patch differs: confirm the
-      // photo is really linked (and first when it is the cover) before reporting success.
+      // Extra check: the photo must really be linked (and first when it is the cover).
       const after = await recipe(db, { id });
       const saved = after.recipe_photos.find((entry) => entry.object_path === path);
       const firstAfter = Math.min(...after.recipe_photos.map((entry) => entry.ordinal));
       if (!saved || (input.copertina && saved.ordinal !== firstAfter)) {
-        throw new ToolError(
-          "requestId già usato per un'altra modifica: la foto non è stata associata. Riprova con un nuovo requestId.",
-        );
+        throw new ToolError("La foto non risulta associata come richiesto: rileggi la ricetta prima di riprovare.");
       }
       return message({
         object_path: path,

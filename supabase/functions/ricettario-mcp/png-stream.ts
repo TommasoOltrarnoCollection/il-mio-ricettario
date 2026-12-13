@@ -28,7 +28,7 @@ function crc32(bytes: Uint8Array) {
 }
 
 // Strict structure check (PNG 3rd edition): signature, IHDR first with length 13
-// and only once, CRC of every critical chunk, PLTE before IDAT, consecutive IDAT,
+// and only once, CRC of every chunk, one tRNS valid for the colour type, PLTE before IDAT, consecutive IDAT,
 // IEND last. One validated header serves size checks, reduction and allocations.
 export function parsePng(bytes: Uint8Array): ParsedPng | null {
   if (bytes.length < 57 || signature.some((value, index) => bytes[index] !== value)) return null;
@@ -47,7 +47,8 @@ export function parsePng(bytes: Uint8Array): ParsedPng | null {
     const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
     const body = bytes.subarray(at + 8, at + 8 + length);
     const critical = (bytes[at + 4] & 0x20) === 0;
-    if (critical && crc32(bytes.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) return null;
+    // Every chunk's CRC is checked: ancillary ones (tRNS, eXIf) also change the result.
+    if (crc32(bytes.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) return null;
     if (count === 1 && (type !== "IHDR" || length !== 13)) return null;
     if (type === "IHDR") {
       if (count !== 1) return null;
@@ -58,7 +59,10 @@ export function parsePng(bytes: Uint8Array): ParsedPng | null {
       if (palette || data.length || length % 3 || length === 0 || length > 768) return null;
       palette = body;
     } else if (type === "tRNS") {
-      if (data.length) return null;
+      const colorType = info?.colorType;
+      const expected = colorType === 0 ? length === 2 : colorType === 2 ? length === 6
+        : colorType === 3 ? Boolean(palette) && length <= palette!.length / 3 : false;
+      if (data.length || transparency || !expected) return null;
       transparency = body;
     } else if (type === "IDAT") {
       if (idatClosed) return null;
