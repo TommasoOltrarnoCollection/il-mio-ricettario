@@ -5,6 +5,8 @@ import { categoryTree, registerCategories, subtreeSlugs } from "./categories.ts"
 import { mapPublishedRow } from "../../../src/data/published.ts";
 import { type Database, message, safeTool, ToolError } from "../_shared/mcp.ts";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { approvedDriveImage } from "./drive.ts";
+import { previewWebp, sha256Hex, toWebp } from "./photo-webp.ts";
 
 const uuid = z.uuid();
 // Categories are dynamic (F2): the database validates the slug, former slugs included.
@@ -339,7 +341,7 @@ export function registerRicettario(server: McpServer, db: Database) {
     "carica_foto_ricetta",
     {
       description:
-        "Carica una foto JPEG, PNG, WebP o AVIF fino a 1 MiB. Associa il percorso con modifica_ricetta indicando provenienza e testi alternativi IT/EN. Usa lo stesso requestId per ritentare lo stesso file.",
+        "Carica una foto JPEG, PNG, WebP o AVIF fino a 1 MiB passata in Base64. Per le fotografie approvate su Google Drive usa invece importa_foto_drive, che non richiede Base64. Associa il percorso con modifica_ricetta indicando provenienza e testi alternativi IT/EN. Usa lo stesso requestId per ritentare lo stesso file.",
       inputSchema: z.object({
         id: uuid,
         requestId: uuid,
@@ -366,6 +368,144 @@ export function registerRicettario(server: McpServer, db: Database) {
         throw new ToolError("Caricamento non riuscito.");
       }
       return message({ object_path: path });
+    }),
+  );
+
+  server.registerTool(
+    "importa_foto_drive",
+    {
+      description:
+        "Importa una fotografia approvata da Google Drive indicando il suo ID o link: il ricettario la scarica in " +
+        "sola lettura dalle cartelle delle foto approvate, la converte in WebP fino a 1 MiB (senza metadati) e la " +
+        "salva nell'archivio privato, senza Base64 nella conversazione. Con associa=false la prepara soltanto: " +
+        "resta privata finché non è associata. Con associa=true la collega alla ricetta (provenienza e testi " +
+        "alternativi IT/EN obbligatori, revisione attuale da leggi_ricetta). Se la ricetta è già pubblicata " +
+        "l'associazione rende la foto subito visibile sul sito: mostra prima l'anteprima a Tommaso e usa " +
+        "conferma_pubblicazione=true solo dopo il suo OK esplicito. Usa lo stesso requestId per ritentare.",
+      inputSchema: z.object({
+        id: uuid,
+        requestId: uuid,
+        drive: z.string().trim().min(20).max(500),
+        associa: z.boolean().default(false),
+        revision: z.number().int().positive().optional(),
+        provenance: z.enum(["real", "generated"]).optional(),
+        alt_it: z.string().trim().min(3).max(500).optional(),
+        alt_en: z.string().trim().min(3).max(500).optional(),
+        copertina: z.boolean().default(true),
+        conferma_pubblicazione: z.boolean().default(false),
+        anteprima: z.boolean().default(true),
+      }),
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    safeTool(async (input) => {
+      const { id, requestId, associa } = input;
+      if (associa && (!input.revision || !input.provenance || !input.alt_it || !input.alt_en)) {
+        throw new ToolError("Per associare indica revision, provenance, alt_it e alt_en.");
+      }
+      const row = await recipe(db, { id });
+      if (associa && row.revision !== input.revision) {
+        throw new ToolError("Revisione in conflitto. Rileggi la ricetta prima di associare la foto.");
+      }
+      const published = row.status === "published";
+      const { data: folder, error: permission } = await db.rpc("photo_upload_folder");
+      check(permission);
+      if (typeof folder !== "string" || !uuid.safeParse(folder).success) {
+        throw new ToolError("Permesso di caricamento mancante.");
+      }
+
+      const source = await approvedDriveImage(input.drive);
+      const webp = await toWebp(source.bytes);
+      const hash = (await sha256Hex(webp.bytes)).slice(0, 20);
+      const prefix = `${folder}/mcp/${id}`;
+
+      // Duplicates: the same converted file already linked to the recipe, or already prepared.
+      const linked = row.recipe_photos.find((entry) => entry.object_path.endsWith(`-${hash}.webp`));
+      let path = linked?.object_path;
+      let duplicate = Boolean(linked);
+      if (!path) {
+        const { data: existing, error: listError } = await db.storage.from("recipe-photos")
+          .list(prefix, { limit: 100, search: hash });
+        if (listError) throw new ToolError("Archivio fotografico non raggiungibile.");
+        const prepared = existing?.find((item) => new RegExp(`^[0-9a-f-]{36}-${hash}\\.webp$`).test(item.name));
+        if (prepared) {
+          path = `${prefix}/${prepared.name}`;
+          duplicate = true;
+        }
+      }
+      if (!path) {
+        path = `${prefix}/${requestId}-${hash}.webp`;
+        const { error } = await db.storage.from("recipe-photos").upload(path, webp.bytes, {
+          contentType: "image/webp",
+          cacheControl: "31536000",
+        });
+        if (error && !["409", "Duplicate"].includes(String((error as { statusCode?: unknown }).statusCode))) {
+          throw new ToolError("Caricamento nell'archivio non riuscito.");
+        }
+      }
+
+      let associated = Boolean(linked);
+      let saved: unknown = null;
+      let notice: string;
+      if (linked) {
+        notice = "La stessa fotografia è già associata a questa ricetta: nessuna modifica.";
+      } else if (!associa) {
+        notice = "Foto preparata nell'archivio privato e non associata: non è visibile sul sito.";
+      } else if (published && !input.conferma_pubblicazione) {
+        notice = "Foto preparata ma NON associata: la ricetta è pubblicata e l'associazione la renderebbe subito " +
+          "visibile. Mostra l'anteprima a Tommaso e ripeti con conferma_pubblicazione=true dopo il suo OK esplicito.";
+      } else {
+        const others = row.recipe_photos.map((entry, index) => ({
+          object_path: entry.object_path,
+          provenance: entry.provenance,
+          alt_it: entry.alt_it,
+          alt_en: entry.alt_en,
+          ordinal: input.copertina ? index + 1 : index,
+        }));
+        const added = {
+          object_path: path,
+          provenance: input.provenance!,
+          alt_it: input.alt_it!,
+          alt_en: input.alt_en!,
+          ordinal: input.copertina ? 0 : others.length,
+        };
+        const photos = input.copertina ? [added, ...others] : [...others, added];
+        if (photos.length > 20) throw new ToolError("La ricetta ha già il numero massimo di fotografie.");
+        const { data, error } = await db.rpc("mcp_edit_recipe", {
+          p_id: id,
+          p_expected_revision: input.revision!,
+          p_patch: { photos },
+          p_publish: false,
+          p_request_id: requestId,
+        }).single();
+        check(error);
+        saved = data;
+        associated = true;
+        notice = published
+          ? "Foto associata: la ricetta è pubblicata, quindi la foto è ora visibile sul sito."
+          : "Foto associata alla bozza: sarà visibile solo dopo la pubblicazione della ricetta.";
+      }
+
+      const result = {
+        object_path: path,
+        duplicata: duplicate,
+        associata: associated,
+        stato_ricetta: row.status,
+        salvataggio: saved,
+        avviso: notice,
+        fonte: { drive_id: source.id, nome: source.name, sha256: source.sha256, formato: webp.source.type },
+        webp: { byte: webp.bytes.length, larghezza: webp.width, altezza: webp.height, qualita: webp.quality },
+      };
+      const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
+        { type: "text", text: JSON.stringify(result) },
+      ];
+      if (input.anteprima) {
+        content.push({
+          type: "image",
+          data: Buffer.from(await previewWebp(webp)).toString("base64"),
+          mimeType: "image/webp",
+        });
+      }
+      return { content };
     }),
   );
 
