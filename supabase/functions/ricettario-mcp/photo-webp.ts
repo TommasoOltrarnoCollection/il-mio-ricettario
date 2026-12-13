@@ -13,7 +13,9 @@ import { ToolError } from "../_shared/mcp.ts";
 
 export const maxWebp = 1024 * 1024;
 export const maxSourceBytes = 20 * 1024 * 1024;
-const maxPixels = 40_000_000;
+// 16 MP (4096 x 4096): a decoded RGBA frame is 64 MiB, so decoding, one resized
+// copy and the encoder stay well inside the 256 MB Edge worker. 12 MP phone photos pass.
+export const maxPixels = 4096 * 4096;
 const minSide = 320;
 
 type Wasm = { path: string; sha256: string };
@@ -50,18 +52,43 @@ export async function sha256Hex(bytes: Uint8Array) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Exposed for tests, which serve the codecs from local files.
+// Exposed for tests.
 export const codecSource = {
-  fetch: (url: string) => fetch(url, { redirect: "follow" }),
+  fetch: (url: string) => fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) }),
 };
+
+// Reads a body without ever holding more than `limit` bytes.
+export async function readCapped(response: Response, limit: number, tooLarge: string) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new ToolError("Risposta vuota.");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw new ToolError(tooLarge);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
 
 export async function compile(entry: Wasm) {
   for (const mirror of mirrors) {
     try {
       const response = await codecSource.fetch(mirror + entry.path);
       if (!response.ok) continue;
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.length > 2 * 1024 * 1024 || await sha256Hex(bytes) !== entry.sha256) continue;
+      const bytes = await readCapped(response, 1024 * 1024, "Codec troppo grande.");
+      if (await sha256Hex(bytes) !== entry.sha256) continue;
       return await WebAssembly.compile(bytes);
     } catch {
       // Try the next mirror.
@@ -167,8 +194,89 @@ function flatten(image: ImageData) {
   return image;
 }
 
+// EXIF orientation (tag 0x0112) from a TIFF block, 1 when absent or invalid.
+export function tiffOrientation(tiff: Uint8Array) {
+  if (tiff.length >= 6 && String.fromCharCode(...tiff.subarray(0, 6)) === "Exif\0\0") tiff = tiff.subarray(6);
+  if (tiff.length < 8) return 1;
+  const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
+  const little = tiff[0] === 0x49 && tiff[1] === 0x49;
+  if (!little && !(tiff[0] === 0x4d && tiff[1] === 0x4d)) return 1;
+  try {
+    const ifd = view.getUint32(4, little);
+    const count = view.getUint16(ifd, little);
+    for (let index = 0; index < count && index < 200; index++) {
+      const entry = ifd + 2 + index * 12;
+      if (view.getUint16(entry, little) === 0x0112) {
+        const value = view.getUint16(entry + 8, little);
+        return value >= 1 && value <= 8 ? value : 1;
+      }
+    }
+  } catch {
+    return 1;
+  }
+  return 1;
+}
+
+// The EXIF block of a PNG (eXIf chunk) or WebP (EXIF chunk); JPEG is handled by its decoder.
+export function containerOrientation(bytes: Uint8Array, type: SourceType) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const name = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  try {
+    if (type === "image/png") {
+      for (let at = 8; at + 12 <= bytes.length;) {
+        const length = view.getUint32(at);
+        if (name(at + 4) === "eXIf") return tiffOrientation(bytes.subarray(at + 8, at + 8 + length));
+        if (name(at + 4) === "IDAT" || name(at + 4) === "IEND") return 1;
+        at += 12 + length;
+      }
+    }
+    if (type === "image/webp") {
+      for (let at = 12; at + 8 <= bytes.length;) {
+        const length = view.getUint32(at + 4, true);
+        if (name(at) === "EXIF") return tiffOrientation(bytes.subarray(at + 8, at + 8 + length));
+        at += 8 + length + (length & 1);
+      }
+    }
+  } catch {
+    return 1;
+  }
+  return 1;
+}
+
+// Applies orientations 2-8 (mirror and rotation) to an RGBA image.
+export function orient(image: ImageData, orientation: number): ImageData {
+  if (orientation <= 1 || orientation > 8) return image;
+  const { width, height, data } = image;
+  const swap = orientation >= 5;
+  const outWidth = swap ? height : width;
+  const outHeight = swap ? width : height;
+  const aligned = data.byteOffset % 4 === 0 ? data : new Uint8ClampedArray(data);
+  const source = new Uint32Array(aligned.buffer, aligned.byteOffset, width * height);
+  const out = new Uint8ClampedArray(width * height * 4);
+  const target = new Uint32Array(out.buffer);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let nx = x, ny = y;
+      switch (orientation) {
+        case 2: nx = width - 1 - x; break;
+        case 3: nx = width - 1 - x; ny = height - 1 - y; break;
+        case 4: ny = height - 1 - y; break;
+        case 5: nx = y; ny = x; break;
+        case 6: nx = height - 1 - y; ny = x; break;
+        case 7: nx = height - 1 - y; ny = width - 1 - x; break;
+        case 8: nx = y; ny = width - 1 - x; break;
+      }
+      target[ny * outWidth + nx] = source[y * width + x];
+    }
+  }
+  return { data: out, width: outWidth, height: outHeight, colorSpace: "srgb" } as unknown as ImageData;
+}
+
 async function decode(bytes: Uint8Array, type: SourceType): Promise<ImageData> {
-  const buffer = bytes.slice().buffer;
+  // No extra copy when the view covers its whole buffer (the usual case).
+  const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes.buffer as ArrayBuffer
+    : bytes.slice().buffer;
   try {
     // preserveOrientation=true makes the decoder honour the EXIF orientation,
     // so phone photos come out upright (verified with orientation 6).
@@ -188,6 +296,7 @@ const ladder: Array<[number, number]> = [[1600, 82], [1600, 74], [1400, 70], [12
 
 export type WebpResult = {
   bytes: Uint8Array;
+  image: ImageData;
   width: number;
   height: number;
   quality: number;
@@ -200,13 +309,14 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
   if (bytes.length > maxSourceBytes) throw new ToolError("La fotografia supera 20 MB.");
   const size = imageSize(bytes, type);
   if (!size || !size.width || !size.height || size.width * size.height > maxPixels) {
-    throw new ToolError("Dimensioni della fotografia non valide o superiori a 40 megapixel.");
+    throw new ToolError("Dimensioni della fotografia non valide o superiori a 16 megapixel.");
   }
   if (Math.min(size.width, size.height) < minSide) {
     throw new ToolError(`La fotografia è troppo piccola: il lato corto deve essere di almeno ${minSide} pixel.`);
   }
   await codecs();
-  const image = flatten(await decode(bytes, type));
+  const orientation = type === "image/jpeg" ? 1 : containerOrientation(bytes, type);
+  const image = orient(flatten(await decode(bytes, type)), orientation);
   const source = { type, width: image.width, height: image.height };
   let scaled = image;
   let scaledSide = Math.max(image.width, image.height);
@@ -225,15 +335,16 @@ export async function toWebp(bytes: Uint8Array): Promise<WebpResult> {
     // Only pixels are encoded: EXIF, GPS, XMP and ICC metadata are dropped.
     const output = new Uint8Array(await encodeWebp(scaled, { quality, method: 4 }));
     if (output.length <= maxWebp && sniffImage(output) === "image/webp") {
-      return { bytes: output, width: scaled.width, height: scaled.height, quality, source };
+      return { bytes: output, image: scaled, width: scaled.width, height: scaled.height, quality, source };
     }
   }
   throw new ToolError("La fotografia supera 1 MiB anche dopo la compressione.");
 }
 
-export async function previewWebp(result: WebpResult, side = 480) {
+// Small preview from pixels already in memory, or from a stored WebP.
+export async function previewWebp(input: ImageData | Uint8Array, side = 480) {
   await codecs();
-  const image = await decodeWebp(result.bytes.slice().buffer) as ImageData;
+  const image = input instanceof Uint8Array ? await decodeWebp(input.slice().buffer) as ImageData : input;
   const ratio = Math.min(1, side / Math.max(image.width, image.height));
   const small = ratio < 1
     ? await resize(image, {

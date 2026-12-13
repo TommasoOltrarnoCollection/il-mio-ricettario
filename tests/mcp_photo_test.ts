@@ -7,6 +7,8 @@ import {
   codecs,
   codecSource,
   compile,
+  containerOrientation,
+  orient,
   imageSize,
   maxWebp,
   sha256Hex,
@@ -14,7 +16,7 @@ import {
   toWebp,
   wasm,
 } from "../supabase/functions/ricettario-mcp/photo-webp.ts";
-import { registerRicettario } from "../supabase/functions/ricettario-mcp/handler.ts";
+import { registerDrivePhotos } from "../supabase/functions/ricettario-mcp/drive-photos.ts";
 
 const recipeId = "12345678-1000-4000-8000-0000000000aa";
 const folder = "12345678-1000-4000-8000-0000000000bb";
@@ -79,6 +81,10 @@ Deno.test("conversion: WebP within 1 MiB, long side at most 1600, alpha flattene
   const broken = new Uint8Array(5000);
   broken.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0, 0, 0, 2, 0]);
   await rejects(toWebp(broken), /non è leggibile/);
+  // Header of a 5000x4000 PNG (20 MP): refused before any decoding.
+  const huge = broken.slice();
+  huge.set([0, 0, 0x13, 0x88, 0, 0, 0x0f, 0xa0], 16);
+  await rejects(toWebp(huge), /16 megapixel/);
 });
 
 // 480x320 JPEG, EXIF orientation 6 (rotate 90°) and a GPS tag.
@@ -91,6 +97,34 @@ Deno.test("JPEG: EXIF orientation applied, metadata dropped", async () => {
   deepStrictEqual([result.width, result.height], [320, 480]);
   const text = new TextDecoder("latin1").decode(result.bytes);
   equal(/EXIF|XMP |ICCP/.test(text), false);
+});
+
+// 480x320 PNG with an eXIf chunk (orientation 6) and WebP with an EXIF chunk (orientation 8).
+const rotatedPng = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAeAAAAFACAIAAADrqjgsAAAAGmVYSWZNTQAqAAAACAABARIAAwAAAAEABgAAAAAAANZnS2kAAAN+SURBVHja7dZBDQAgDARBIEioiIpFTGUgizcOCJmRcI/N9Z3Z4Be1wgh8Y5gAQKABEGgAgQZAoAEEGgCBBkCgAQQaAIEGEGgABBoAgQYQaAAEGkCgARBoAIEGQKABEGgAgQZAoAEEGgCBBkCgAQQaAIEGEGgABBpAoAEQaAAEGkCgARBoAIEGQKABEGgAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaAAEGkCgARBoAIEGQKABEGgAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaAAEGkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGoDbrBVWAPCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaAIEGEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQZAoAEEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgARBoAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgABBpAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgAgQZAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGgCBBhBoAAQaQKABEGgAgQZAoAEQaACBBkCgAQQaAIEGQKABBBoAgQYQaAAEGkCgARBoAAQaQKABEGgAgQZAoAEQaACBBkCgAQQaAIEGEGgABBoAgQYQaAAEGkCgARBoAAQaQKABEGgAgQZAoAEE2gQAAg2AQAMINAACDSDQAAg0AAININAACDSAQAMg0AAINIBAAyDQAAINgEADCDQAAg2AQAMINAACDSDQAAg0AAIN8L4DB8QGOqPq6GIAAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
+const rotatedWebp = Uint8Array.from(atob("UklGRvYBAABXRUJQVlA4WAoAAAAIAAAA3wEAPwEAVlA4ILYBAAAwJwCdASrgAUABPu12uFWpp6WjIWgBMB2JaW7hdrEY2/QB8nDhw4cOFeWjZs2bNmzZs2bNmzZkfyPWmzZs2bNmzZs2bM+Y0luWbNmzZs2bNmzZsfZE5CxYsWLFixYsWLFg3KEYoECBAgQIECBAgQEstGzZs2bNmzZs2bNmzI/peQsWLFixYsWLFixYNyY0CBAgQIECBAgQIEBLLwQvXr169evXr169eu1/b+FixYsWDf/9i42t/G1v42t/G1v42t/G1v4y2i7TZs2bNmzZs2bNm2LlmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bNmzZs2bHgAP7/DXf/Prenf7//4Nb6lfOlTkZXtMWn8aT//A3b3Tqa/wp632zz76sj4099pgQLcZfqFAQMxwXsdbyBHLIsaN1lNcC1IEQTRwyoELSVamFA+JVqYVG/v/j/8DeeXfJvv8MlLrIyZAgAAAAAAAAAAAAAAABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAIAAAAAAAA"), (char) => char.charCodeAt(0));
+
+Deno.test("PNG and WebP: EXIF orientation applied; all eight transforms", async () => {
+  equal(containerOrientation(rotatedPng, "image/png"), 6);
+  equal(containerOrientation(rotatedWebp, "image/webp"), 8);
+  for (const sample of [rotatedPng, rotatedWebp]) {
+    const result = await toWebp(sample);
+    deepStrictEqual([result.width, result.height], [320, 480]);
+  }
+  // 2x1 image: pixel A at (0,0), B at (1,0).
+  const pixels = new Uint8ClampedArray([1, 0, 0, 255, 2, 0, 0, 255]);
+  const base = { data: pixels, width: 2, height: 1, colorSpace: "srgb" } as unknown as ImageData;
+  const layout = (o: number) => {
+    const r = orient(base, o);
+    return [r.width, r.height, ...Array.from({ length: r.width * r.height }, (_, i) => r.data[i * 4])];
+  };
+  deepStrictEqual(layout(1), [2, 1, 1, 2]);
+  deepStrictEqual(layout(2), [2, 1, 2, 1]);
+  deepStrictEqual(layout(3), [2, 1, 2, 1]);
+  deepStrictEqual(layout(4), [2, 1, 1, 2]);
+  deepStrictEqual(layout(5), [1, 2, 1, 2]);
+  deepStrictEqual(layout(6), [1, 2, 1, 2]);
+  deepStrictEqual(layout(7), [1, 2, 2, 1]);
+  deepStrictEqual(layout(8), [1, 2, 2, 1]);
 });
 
 Deno.test("codecs with a wrong hash or unreachable mirrors are refused", async () => {
@@ -205,20 +239,37 @@ Deno.test("Drive: read-only token, approved folders only, integrity checks", asy
 });
 
 type Photo = { object_path: string; provenance: string; alt_it: string; alt_en: string; ordinal: number };
-function fakeDatabase(status: string, photos: Photo[] = []) {
+// Mirrors the database: revision grows on each save and request IDs are replayed.
+function fakeDatabase(status: string, initial: Photo[] = []) {
   const objects = new Map<string, Uint8Array>();
-  const edits: unknown[] = [];
-  const row = () => ({ id: recipeId, status, revision: 3, recipe_photos: photos.slice(), recipe_ingredients: [], recipe_links: [] });
+  const requests = new Map<string, unknown>();
+  const state = { revision: 3, photos: initial.slice(), saves: 0, uploads: 0 };
   const db = {
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row(), error: null }) }) }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { id: recipeId, status, revision: state.revision, recipe_photos: state.photos.slice(), recipe_ingredients: [], recipe_links: [] },
+            error: null,
+          }),
+        }),
+      }),
     }),
-    rpc: (name: string, args: unknown) => {
-      if (name === "photo_upload_folder") return Promise.resolve({ data: folder, error: null });
-      edits.push(args);
-      const patch = (args as { p_patch: { photos: Photo[] } }).p_patch;
-      photos = patch.photos;
-      return { single: async () => ({ data: { saved_id: recipeId, saved_revision: 4, saved_status: status }, error: null }) };
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "photo_upload_folder") return Promise.resolve({ data: folder.toUpperCase(), error: null });
+      return {
+        single: async () => {
+          const key = String(args.p_request_id);
+          if (requests.has(key)) return { data: requests.get(key), error: null };
+          if (args.p_expected_revision !== state.revision) return { data: null, error: { code: "PT409" } };
+          state.photos = (args.p_patch as { photos: Photo[] }).photos;
+          state.revision += 1;
+          state.saves += 1;
+          const saved = { saved_id: recipeId, saved_revision: state.revision, saved_status: status };
+          requests.set(key, saved);
+          return { data: saved, error: null };
+        },
+      };
     },
     storage: {
       from: () => ({
@@ -231,80 +282,147 @@ function fakeDatabase(status: string, photos: Photo[] = []) {
           equal(options.contentType, "image/webp");
           if (objects.has(path)) return { error: { statusCode: "409" } };
           objects.set(path, bytes);
+          state.uploads += 1;
           return { error: null };
+        },
+        download: async (path: string) => {
+          const bytes = objects.get(path);
+          return bytes ? { data: new Blob([bytes as BlobPart]), error: null } : { data: null, error: { statusCode: "404" } };
         },
       }),
     },
   };
-  return { db, objects, edits, photos: () => photos };
+  return { db, objects, state };
 }
 
-function tool(db: unknown) {
-  const tools = new Map<string, (input: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text?: string }>; isError?: boolean }>>();
-  registerRicettario({ registerTool: (name: string, _config: unknown, handler: never) => tools.set(name, handler) } as never, db as never);
-  return tools.get("importa_foto_drive")!;
+type ToolResult = { content: Array<{ type: string; text?: string }>; isError?: boolean };
+function tools(db: unknown) {
+  const registered = new Map<string, (input: Record<string, unknown>) => Promise<ToolResult>>();
+  registerDrivePhotos({ registerTool: (name: string, _config: unknown, handler: never) => registered.set(name, handler) } as never, db as never);
+  return { importa: registered.get("importa_foto_drive")!, associa: registered.get("associa_foto_ricetta")! };
 }
-const parse = (result: { content: Array<{ type: string; text?: string }> }) => JSON.parse(result.content[0].text!);
+const parse = (result: ToolResult) => JSON.parse(result.content[0].text!);
 
-Deno.test("importa_foto_drive: prepares, deduplicates, asks for confirmation on published recipes", async () => {
+Deno.test("importa_foto_drive and associa_foto_ricetta: prepare, approve, link", async () => {
   const { key, publicKey } = await serviceAccount();
   const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: approved });
   const priorFetch = driveTransport.fetch;
   try {
-    const bytes = await webpSample(1024, 1536);
-    fakeDrive(publicKey, { bytes, parents: [approved] });
+    const original = await webpSample(1024, 1536);
+    fakeDrive(publicKey, { bytes: original, parents: [approved] });
     const published = fakeDatabase("published");
-    const run = tool(published.db);
-    const base = { id: recipeId, requestId, drive: driveId, associa: false, copertina: true, conferma_pubblicazione: false, anteprima: true };
+    const { importa, associa } = tools(published.db);
 
-    const first = await run(base);
-    const prepared = parse(first);
+    const first = await importa({ id: recipeId.toUpperCase(), drive: driveId, anteprima: true });
     equal(first.isError, undefined);
+    const prepared = parse(first);
     equal(prepared.associata, false);
     equal(prepared.duplicata, false);
-    match(prepared.object_path, new RegExp(`^${folder}/mcp/${recipeId}/${requestId}-[0-9a-f]{20}\\.webp$`));
+    match(prepared.object_path, new RegExp(`^${folder}/mcp/${recipeId}/[0-9a-f-]{36}-[0-9a-f]{20}\\.webp$`));
+    match(prepared.impronta, /^[0-9a-f]{64}$/);
     equal(first.content[1].type, "image");
-    equal(published.objects.size, 1);
+    equal(published.state.uploads, 1);
     ok([...published.objects.values()][0].length <= maxWebp);
 
-    const again = parse(await run({ ...base, requestId: "12345678-1000-4000-8000-0000000000dd" }));
-    equal(again.duplicata, true);
-    equal(again.object_path, prepared.object_path);
-    equal(published.objects.size, 1);
+    // Same original again: same object, no second upload or conversion.
+    const again = parse(await importa({ id: recipeId, drive: `https://drive.google.com/file/d/${driveId}/view`, anteprima: false }));
+    deepStrictEqual([again.object_path, again.impronta, again.duplicata], [prepared.object_path, prepared.impronta, true]);
+    equal(published.state.uploads, 1);
 
-    const missing = await run({ ...base, associa: true });
-    equal(missing.isError, true);
-    match(parse(missing).errore, /revision, provenance/);
+    const link = {
+      id: recipeId, requestId, revision: 3, object_path: prepared.object_path, impronta: prepared.impronta,
+      provenance: "generated", alt_it: "Vellutata verde in una scodella", alt_en: "Green velouté in a bowl",
+      copertina: true, conferma_pubblicazione: false,
+    };
+    const held = await associa(link);
+    equal(held.isError, true);
+    match(parse(held).errore, /OK esplicito/);
+    equal(published.state.saves, 0);
 
-    const association = { ...base, associa: true, revision: 3, provenance: "generated", alt_it: "Vellutata verde in una scodella", alt_en: "Green velouté in a bowl" };
-    const held = parse(await run(association));
-    equal(held.associata, false);
-    match(held.avviso, /NON associata/);
-    equal(published.edits.length, 0);
+    const wrong = await associa({ ...link, impronta: "0".repeat(64), conferma_pubblicazione: true });
+    equal(wrong.isError, true);
+    match(parse(wrong).errore, /non corrispondono/);
+    const stale = await associa({ ...link, revision: 2, conferma_pubblicazione: true });
+    match(parse(stale).errore, /Revisione in conflitto/);
 
-    const stale = await run({ ...association, revision: 2, conferma_pubblicazione: true });
-    equal(stale.isError, true);
+    const done = parse(await associa({ ...link, conferma_pubblicazione: true }));
+    equal(done.associata, true);
+    equal(done.salvataggio.saved_revision, 4);
+    deepStrictEqual(published.state.photos.map((photo) => [photo.object_path, photo.ordinal]), [[prepared.object_path, 0]]);
 
-    const confirmed = parse(await run({ ...association, conferma_pubblicazione: true }));
-    equal(confirmed.associata, true);
-    equal(published.edits.length, 1);
-    deepStrictEqual(published.photos().map((photo) => [photo.object_path, photo.ordinal]), [[prepared.object_path, 0]]);
-    equal((published.edits[0] as { p_publish: boolean }).p_publish, false);
+    // Lost response, same request repeated with the old revision: recognised, no second save.
+    const retry = parse(await associa({ ...link, conferma_pubblicazione: true }));
+    deepStrictEqual([retry.associata, retry.gia_associata, retry.revision], [true, true, 4]);
+    equal(published.state.saves, 1);
+    equal(parse(await importa({ id: recipeId, drive: driveId, anteprima: false })).associata, true);
+  } finally {
+    driveTransport.fetch = priorFetch;
+    restore();
+  }
+});
 
-    const repeat = parse(await run({ ...association, conferma_pubblicazione: true }));
-    equal(repeat.duplicata, true);
-    equal(published.edits.length, 1);
+Deno.test("associa_foto_ricetta: replaced Drive file needs a new approval; tampered object refused", async () => {
+  const { key, publicKey } = await serviceAccount();
+  const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: approved });
+  const priorFetch = driveTransport.fetch;
+  try {
+    const draft = fakeDatabase("draft", [{ object_path: `${folder}/mcp/${recipeId}/old.webp`, provenance: "real", alt_it: "aaa", alt_en: "aaa", ordinal: 0 }]);
+    const { importa, associa } = tools(draft.db);
+    fakeDrive(publicKey, { bytes: await webpSample(800, 600), parents: [approved] });
+    const approvedPhoto = parse(await importa({ id: recipeId, drive: driveId, anteprima: false }));
+    // Same Drive ID, different content: a different object and impronta.
+    fakeDrive(publicKey, { bytes: await webpSample(900, 600), parents: [approved] });
+    const replaced = parse(await importa({ id: recipeId, drive: driveId, anteprima: false }));
+    ok(replaced.object_path !== approvedPhoto.object_path);
+    ok(replaced.impronta !== approvedPhoto.impronta);
+    const mixed = await associa({
+      id: recipeId, requestId, revision: 3, object_path: replaced.object_path, impronta: approvedPhoto.impronta,
+      provenance: "generated", alt_it: "aaa", alt_en: "aaa", copertina: true, conferma_pubblicazione: false,
+    });
+    equal(mixed.isError, true);
 
-    const draft = fakeDatabase("draft", [{ object_path: `${folder}/mcp/${recipeId}/old.webp`, provenance: "real", alt_it: "a", alt_en: "a", ordinal: 0 }]);
-    const linked = parse(await tool(draft.db)({ ...association, anteprima: false }));
+    // Tampered bytes under a valid name are refused.
+    const tampered = await webpSample(700, 500);
+    draft.objects.set(approvedPhoto.object_path, tampered);
+    const refused = await associa({
+      id: recipeId, requestId, revision: 3, object_path: approvedPhoto.object_path, impronta: approvedPhoto.impronta,
+      provenance: "generated", alt_it: "aaa", alt_en: "aaa", copertina: true, conferma_pubblicazione: false,
+    });
+    match(parse(refused).errore, /non corrisponde all'impronta/);
+
+    // Draft: no confirmation needed; cover goes first, existing photo shifts.
+    const linked = parse(await associa({
+      id: recipeId, requestId, revision: 3, object_path: replaced.object_path, impronta: replaced.impronta,
+      provenance: "generated", alt_it: "aaa", alt_en: "aaa", copertina: true, conferma_pubblicazione: false,
+    }));
     equal(linked.associata, true);
-    deepStrictEqual(draft.photos().map((photo) => photo.ordinal), [0, 1]);
-    equal(draft.photos()[0].object_path, linked.object_path);
+    deepStrictEqual(draft.state.photos.map((photo) => photo.ordinal), [0, 1]);
+    equal(draft.state.photos[0].object_path, replaced.object_path);
 
-    fakeDrive(publicKey, { bytes, parents: [other] });
-    const refused = await tool(fakeDatabase("draft").db)(base);
-    equal(refused.isError, true);
-    match(parse(refused).errore, /approvate/);
+    fakeDrive(publicKey, { bytes: await webpSample(800, 600), parents: [other] });
+    const outside = await importa({ id: recipeId, drive: driveId, anteprima: false });
+    match(parse(outside).errore, /approvate/);
+  } finally {
+    driveTransport.fetch = priorFetch;
+    restore();
+  }
+});
+
+Deno.test("importa_foto_drive: concurrent imports of one original share one object", async () => {
+  const { key, publicKey } = await serviceAccount();
+  const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: approved });
+  const priorFetch = driveTransport.fetch;
+  try {
+    const database = fakeDatabase("draft");
+    const { importa } = tools(database.db);
+    fakeDrive(publicKey, { bytes: await webpSample(800, 600), parents: [approved] });
+    const [a, b] = await Promise.all([
+      importa({ id: recipeId, drive: driveId, anteprima: false }),
+      importa({ id: recipeId, drive: driveId, anteprima: false }),
+    ]);
+    equal(parse(a).object_path, parse(b).object_path);
+    equal(parse(a).impronta, parse(b).impronta);
+    equal(database.objects.size, 1);
   } finally {
     driveTransport.fetch = priorFetch;
     restore();

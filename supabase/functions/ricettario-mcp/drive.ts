@@ -7,7 +7,7 @@
 // Secrets: RICETTARIO_DRIVE_SERVICE_ACCOUNT (the service account JSON key),
 // RICETTARIO_DRIVE_FOLDERS (comma separated folder IDs). Never logged or returned.
 import { ToolError } from "../_shared/mcp.ts";
-import { maxSourceBytes, sha256Hex } from "./photo-webp.ts";
+import { maxSourceBytes, readCapped, sha256Hex } from "./photo-webp.ts";
 
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const scope = "https://www.googleapis.com/auth/drive.readonly";
@@ -111,30 +111,6 @@ async function accessToken() {
 
 export type DriveImage = { id: string; name: string; bytes: Uint8Array; sha256: string };
 
-async function readCapped(response: Response, limit: number) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new ToolError("Download da Google Drive non riuscito.");
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > limit) {
-      await reader.cancel().catch(() => {});
-      throw new ToolError("La fotografia supera 20 MB.");
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return bytes;
-}
-
 export async function approvedDriveImage(input: string): Promise<DriveImage> {
   const id = driveFileId(input);
   const folders = approvedFolders();
@@ -165,7 +141,7 @@ export async function approvedDriveImage(input: string): Promise<DriveImage> {
     { headers },
   );
   if (!download.ok) throw new ToolError("Download da Google Drive non riuscito.");
-  const bytes = await readCapped(download, maxSourceBytes);
+  const bytes = await readCapped(download, maxSourceBytes, "La fotografia supera 20 MB.");
   const sha256 = await sha256Hex(bytes);
   if (bytes.length !== Number(file.size) || (file.sha256Checksum && file.sha256Checksum !== sha256)) {
     throw new ToolError("Download da Google Drive incompleto: riprova.");
