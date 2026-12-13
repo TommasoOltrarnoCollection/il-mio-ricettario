@@ -45,7 +45,8 @@ begin
   begin
     perform public.mcp_edit_recipe(
       (select saved_id from public.save_recipe(jsonb_build_object('slug','mcp-second','category','primi',
-        'it','{"title":"Seconda ricetta"}'::jsonb), null, false, gen_random_uuid())),
+        'it','{"title":"Seconda ricetta"}'::jsonb,
+        'ingredients','[{"ordinal":0,"text_it":"Sale"}]'::jsonb), null, false, gen_random_uuid())),
       1,'{"en":{"title":"English draft"}}',false,'12345678-1000-4000-8000-000000000004');
     raise exception 'Reused request id accepted on another recipe';
   exception when sqlstate 'P0001' then

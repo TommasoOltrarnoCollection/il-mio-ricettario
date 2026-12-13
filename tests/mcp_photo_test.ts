@@ -578,7 +578,7 @@ Deno.test("associa_foto_ricetta: cover on repeat and reused requestId are report
     const cover = await associa({ ...base, requestId: "cccccccc-0000-4000-8000-000000000001", revision: 4, copertina: true });
     match(parse(cover).errore, /posizione diversi/);
     equal(draft.state.photos[0].object_path, first);
-    // A requestId already used for a different change: the database replays it, the tool says so.
+    // Reusing a requestId with different content is rejected by the database; the tool says so.
     const other = await importa({ id: recipeId, drive: driveId, anteprima: false });
     ok(other);
     fakeDrive(publicKey, { bytes: await webpSample(900, 600), parents: [approved] });
