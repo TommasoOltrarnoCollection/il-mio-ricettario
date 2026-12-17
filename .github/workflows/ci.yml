@@ -81,3 +81,11 @@ jobs:
           fi
       - name: Exercise author identity and full local recovery
         run: bash tests/local_restore.sh
+      - name: Exercise the complete Antonino recipe cycle on the local stack
+        run: |
+          eval "$(supabase status -o env)"
+          [[ "$API_URL" == "http://127.0.0.1:"* && "$DB_URL" == *@127.0.0.1:*/* ]] || exit 2
+          export CYCLE_API_URL="$API_URL" CYCLE_DB_URL="$DB_URL" CYCLE_ANON_KEY="$ANON_KEY"
+          export CYCLE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" CYCLE_JWT_SECRET="$JWT_SECRET"
+          test -n "$CYCLE_JWT_SECRET"
+          npx --yes deno@2.1.4 test --frozen --allow-env --allow-net=127.0.0.1:54321,cdn.jsdelivr.net,unpkg.com --allow-run=psql --config supabase/functions/deno.json tests/integration_cycle_test.ts
