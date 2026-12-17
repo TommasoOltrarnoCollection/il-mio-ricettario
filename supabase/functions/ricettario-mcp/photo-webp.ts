@@ -146,6 +146,33 @@ export function sniffImage(bytes: Uint8Array): SourceType | null {
   return null;
 }
 
+// JPEG dimensions the way the decoder will see them: runs of 0xFF fill bytes are
+// skipped, markers without a length are stepped over, and the scan stops at SOS
+// or EOI. A file with no SOF, with more than one SOF before the scan, or with a
+// segment length that is below 2 or past the end is refused (null).
+function jpegSize(bytes: Uint8Array, view: DataView): { width: number; height: number } | null {
+  let offset = 2;
+  let found: { width: number; height: number } | null = null;
+  while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) return null;
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    if (offset >= bytes.length) return null;
+    const marker = bytes[offset++];
+    if (marker === 0x00) return null;
+    if (marker === 0xd9 || marker === 0xda) return found;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > bytes.length) return null;
+    const length = view.getUint16(offset);
+    if (length < 2 || offset + length > bytes.length) return null;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (found || length < 8) return null;
+      found = { height: view.getUint16(offset + 3), width: view.getUint16(offset + 5) };
+    }
+    offset += length;
+  }
+  return null;
+}
+
 // Width and height from the header, checked before decoding to bound memory.
 export function imageSize(bytes: Uint8Array, type: SourceType): { width: number; height: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -169,21 +196,7 @@ export function imageSize(bytes: Uint8Array, type: SourceType): { width: number;
       }
       return null;
     }
-    let offset = 2;
-    while (offset + 9 < bytes.length) {
-      if (bytes[offset] !== 0xff) return null;
-      const marker = bytes[offset + 1];
-      if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
-        offset += 2;
-        continue;
-      }
-      const length = view.getUint16(offset + 2);
-      if (length < 2) return null;
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-        return { height: view.getUint16(offset + 5), width: view.getUint16(offset + 7) };
-      }
-      offset += 2 + length;
-    }
+    return jpegSize(bytes, view);
   } catch {
     return null;
   }
@@ -370,6 +383,17 @@ export function boxReduce(image: ImageData, k: number): ImageData {
 
 const factorFor = (width: number, height: number) => Math.max(1, Math.floor(Math.max(width, height) / longSide));
 
+// The decoded size must match the header the limits were checked on (EXIF
+// rotation may swap the sides). A mismatch means the parser and the decoder
+// disagree: the photo is refused.
+export function assertDecodedSize(image: { width: number; height: number }, size: { width: number; height: number }) {
+  const same = image.width === size.width && image.height === size.height;
+  const turned = image.width === size.height && image.height === size.width;
+  if (!same && !turned) {
+    throw new ToolError("La fotografia non è leggibile: il file è danneggiato o in un formato non gestito.");
+  }
+}
+
 async function decode(
   bytes: Uint8Array,
   type: SourceType,
@@ -394,6 +418,7 @@ async function decode(
       // so phone photos come out upright (verified with orientation 6).
       const full = await decodeJpeg(bytes.slice().buffer, { preserveOrientation: true }) as ImageData;
       await initJpeg(compiled!.jpeg);
+      assertDecodedSize(full, size);
       return flatten(full);
     }
     await initWebpDecode(compiled!.webp);
