@@ -2,7 +2,7 @@
 // never an editor credential or a local demonstration catalogue.
 import { pathToFileURL } from 'node:url';
 
-const expectedPublishedRecipes = 31;
+const expectedPublishedRecipes = 32;
 
 export function verifyReleaseCatalog(rows, expected = expectedPublishedRecipes) {
   if (!Array.isArray(rows) || rows.length !== expected) throw new Error(`Expected ${expected} published recipes; received ${Array.isArray(rows) ? rows.length : 'invalid data'}`);
