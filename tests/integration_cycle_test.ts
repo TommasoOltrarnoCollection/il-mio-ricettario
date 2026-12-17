@@ -335,9 +335,9 @@ Deno.test({
       const stale = await tool("modifica_ricetta", { id, revision: 1, requestId: uuid(), campi: { base_yield: 8 } });
       ok(stale.error);
       match(stale.data.errore, /Revisione in conflitto/);
-      equal(await psql(`select revision || ':' || base_yield from public.recipes where id = '${id}'`), "2:6");
+      equal(await psql(`select revision || ':' || base_yield::float8 from public.recipes where id = '${id}'`), "2:6");
       equal(
-        await psql(`select quantity from public.recipe_ingredients where recipe_id = '${id}' and ordinal = 0`),
+        await psql(`select quantity::float8 from public.recipe_ingredients where recipe_id = '${id}' and ordinal = 0`),
         "300",
       );
 
