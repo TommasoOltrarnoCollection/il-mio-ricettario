@@ -71,27 +71,29 @@ function diffNumbers(it: string, en: string, multiset: boolean): NumberDiff {
       onlyEn: dedupe(right.filter(n => !leftSet.has(round(n.value)))), imperial,
     }
   }
-  const pool = right.map(n => round(n.value))
-  const onlyIt: NumberToken[] = []
-  for (const n of left) {
-    const index = pool.indexOf(round(n.value))
-    if (index < 0) onlyIt.push(n); else pool.splice(index, 1)
+  // Multiset difference with counters: linear, also on very long texts.
+  const unmatched = (from: NumberToken[], against: NumberToken[]) => {
+    const pool = new Map<number, number>()
+    for (const n of against) pool.set(round(n.value), (pool.get(round(n.value)) ?? 0) + 1)
+    return from.filter(n => {
+      const count = pool.get(round(n.value)) ?? 0
+      if (count) pool.set(round(n.value), count - 1)
+      return !count
+    })
   }
-  const poolIt = left.map(n => round(n.value))
-  const onlyEn: NumberToken[] = []
-  for (const n of right) {
-    const index = poolIt.indexOf(round(n.value))
-    if (index < 0) onlyEn.push(n); else poolIt.splice(index, 1)
-  }
-  return { onlyIt, onlyEn, imperial }
+  return { onlyIt: unmatched(left, right), onlyEn: unmatched(right, left), imperial }
 }
-const dedupe = (tokens: NumberToken[]) => tokens.filter((n, i) => tokens.findIndex(o => round(o.value) === round(n.value)) === i)
+const dedupe = (tokens: NumberToken[]) => {
+  const seen = new Set<number>()
+  return tokens.filter(n => !seen.has(round(n.value)) && Boolean(seen.add(round(n.value))))
+}
 
 /** Turns a number diff into at most one finding: a substituted value is an error, a lone extra number only a warning. */
 function numberFindings(field: string, label: string, it: string, en: string, multiset: boolean): Finding[] {
   const diff = diffNumbers(it, en, multiset)
   const out: Finding[] = []
-  const list = (tokens: NumberToken[]) => tokens.map(n => n.text).join(', ')
+  // At most 10 values per message: the finding stays readable on any text.
+  const list = (tokens: NumberToken[]) => tokens.slice(0, 10).map(n => n.text).join(', ') + (tokens.length > 10 ? `, … (${tokens.length - 10} altri)` : '')
   if (diff.onlyIt.length || diff.onlyEn.length) {
     const substituted = diff.onlyIt.length === diff.onlyEn.length
     const parts = [
@@ -128,7 +130,9 @@ interface NutritionTable { per100?: Macros; serving?: Macros; servingLabel: stri
 const subItem = /satur|zuccher|sugar|di cui|of which|\bkj\b|fibr|insatur|unsatur|trans\b/i
 function fieldOf(label: string): Field | null {
   // Words in brackets only qualify the row: «Carboidrati (di cui zuccheri 5 g)» is still carbohydrates.
-  if (subItem.test(label.replace(/\([^)]*\)/g, ''))) return null
+  // «Energia (kJ)» is never the kcal row; «Energia kcal (kJ)» still is.
+  const plain = label.replace(/\([^)]*\)/g, '')
+  if ((/\bkj\b/i.test(label) && !/\bkcal\b/i.test(plain)) || subItem.test(plain)) return null
   if (/^(?:kcal|energi|calori)/i.test(label)) return 'kcal'
   if (/^(?:pro\b|protein)/i.test(label)) return 'protein'
   if (/^(?:cho\b|carb)/i.test(label)) return 'carbs'
@@ -361,6 +365,10 @@ export function checkRecipe(input: unknown): Finding[] {
 }
 
 function run(row: Row, input: unknown, out: Finding[]) {
+  // The site projection has metadata at the top level (nutrition_raw, info_raw, portions_raw),
+  // while MCP rows keep it nested: flatten it, so the site check sees the same data.
+  const nested = row.metadata
+  const siteRow = nested && typeof nested === 'object' && !Array.isArray(nested) ? { ...(nested as Row), ...row } : input
   const published = row.status === 'published'
   const slug = str(row.slug)
   if (!slug || !str(row.id)) out.push({ livello: 'errore', campo: 'ricetta', messaggio: 'Ricetta senza id o slug' })
@@ -482,7 +490,7 @@ function run(row: Row, input: unknown, out: Finding[]) {
     if (nutritionIt.trim() && nutritionEn.trim()) {
       out.push(...numberFindings('nutrizione.note', 'Note nutrizionali', detailNums(nutritionIt), detailNums(nutritionEn), false))
     }
-    const mapped0 = published ? mapPublishedRow(input) : null
+    const mapped0 = published ? mapPublishedRow(siteRow) : null
     const site = mapped0?.nutrition?.per100g
     const wanted = a?.per100
     if (mapped0 && wanted && site) {
@@ -507,7 +515,7 @@ function run(row: Row, input: unknown, out: Finding[]) {
     out.push({ livello: 'avviso', campo: 'foto', messaggio: 'Bozza senza foto: cercala con elenca_foto_drive e associala prima o dopo la pubblicazione' })
   }
   if (published) {
-    const mapped = mapPublishedRow(input)
+    const mapped = mapPublishedRow(siteRow)
     if (!mapped) {
       out.push({ livello: 'errore', campo: 'pubblicazione', messaggio: 'Pubblicata ma il sito non la mostra (mapPublishedRow la scarta: testi it/en, titoli, id o slug)' })
     }

@@ -140,4 +140,3 @@ export function yieldLabel(recipe: RecipeMeasures, target: number, lang: Languag
   const unit = lang === 'it' ? (target === 1 ? 'porzione' : 'porzioni') : (target === 1 ? 'serving' : 'servings')
   return count + ' ' + unit
 }
-

@@ -336,7 +336,7 @@ function readNutrition(raw: Localized): Nutrition | null {
     const nutrients: Nutrients = {}
     for (const row of table) {
       // Words in brackets only qualify the row: «Carboidrati (di cui zuccheri 5 g)» is still carbohydrates.
-      const field = subItem.test(row[0].replace(/\([^)]*\)/g, '')) ? undefined : names.find(([expression]) => expression.test(row[0]))?.[1]
+      const field = (/\bkj\b/i.test(row[0]) && !/\bkcal\b/i.test(row[0].replace(/\([^)]*\)/g, ''))) || subItem.test(row[0].replace(/\([^)]*\)/g, '')) ? undefined : names.find(([expression]) => expression.test(row[0]))?.[1]
       // The first row of a nutrient wins: later rows can only be details.
       if (!field || nutrients[field] !== undefined) continue
       const value = row[index]?.match(/^(\d+(?:[.,]\d+)*)\s*(g|kcal)?$/i)

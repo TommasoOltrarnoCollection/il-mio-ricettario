@@ -339,3 +339,18 @@ describe('correzioni della revisione indipendente', () => {
     expect(has(checkRecipe(row), 'foto', 'avviso')).toBe(true)
   })
 })
+
+describe('rifiniture della revisione 2', () => {
+  it('never reads an Energy (kJ) row as kcal, also before the kcal row', () => {
+    const table = '|x|x 100 g|\n|---|---|\n|Energia (kJ)|1255|\n|Energia (kcal)|300|\n|Proteine|10 g|\n|Carboidrati|40 g|\n|Grassi|11 g|'
+    expect(parseNutritionTable(table, 'it')?.per100?.kcal).toBe(300)
+  })
+  it('stays fast and short on a long text made only of numbers', () => {
+    const numbers = Array.from({ length: 6000 }, (_, i) => String(i)).join(' ')
+    const row = edit(recipe(), 'it', 'Servire subito.', numbers)
+    const start = performance.now()
+    const findings = checkRecipe(row)
+    expect(performance.now() - start).toBeLessThan(2000)
+    expect(Math.max(...findings.map(f => f.messaggio.length))).toBeLessThan(800)
+  })
+})

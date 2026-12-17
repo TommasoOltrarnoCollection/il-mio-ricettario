@@ -33,4 +33,17 @@ describe('nutrizione.sito', () => {
     })
     expect(findings).toContainEqual({ livello: 'errore', campo: 'nutrizione.sito', messaggio: 'Il sito mostra kcal per porzione 1,04 invece di 1040' })
   })
+  it('reads nested metadata like the site projection does', () => {
+    // Nutrition only in metadata.nutrition_raw, as an MCP row returns it: the site reads it there.
+    const findings = checkRecipe({
+      id: '00000000-0000-4000-8000-000000000010', slug: 'prova-metadati', category: 'primi', status: 'published', revision: 1,
+      base_yield: 4, yield_unit: 'porzioni', metadata: { nutrition_raw: it100 },
+      recipe_texts: [
+        { locale: 'it', translation_state: 'original', title: 'Prova', description: '', sections: [] },
+        { locale: 'en', translation_state: 'reviewed', title: 'Test', description: '', sections: [] },
+      ],
+      recipe_ingredients: [], recipe_links: [], recipe_photos: [],
+    })
+    expect(findings).toContainEqual({ livello: 'errore', campo: 'nutrizione.sito', messaggio: 'Il sito mostra kcal per porzione 1,04 invece di 1040' })
+  })
 })
