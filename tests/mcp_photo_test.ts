@@ -616,6 +616,13 @@ Deno.test("elenca_foto_drive: permission first, every folder, only importable fi
     match(parse(await elenca({ limite: 20 })).errore, /limita le richieste/);
     override = () => new Response("<html>errore</html>", { status: 200 });
     match(parse(await elenca({ limite: 20 })).errore, /non risponde/);
+    override = () => Response.json({ files: [], nextPageToken: "next" });
+    const capped = parse(await elenca({ limite: 20 }));
+    equal(capped.troncato, true);
+    override = () => Response.json({});
+    const empty = parse(await elenca({ limite: 20 }));
+    equal(empty.totale_cartella, 0);
+    deepStrictEqual(empty.foto, []);
   } finally {
     driveTransport.fetch = priorFetch;
     restore();

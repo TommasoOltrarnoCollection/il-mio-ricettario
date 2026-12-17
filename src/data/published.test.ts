@@ -41,6 +41,11 @@ describe('nutrition table: thousands and sub-items', () => {
       '| Pro  | 20,1   | 70,3       |\n| Kcal | 303    | 1.061      |\n'
     expect(mapPublishedRow(row(table))?.nutrition?.perServing).toEqual({ protein: 70.3, kcal: 1061 })
   })
+  it('reads a main nutrient whose label mentions sub-items in brackets', () => {
+    const table = '## VALORI NUTRIZIONALI\n\n|      | x 100g |\n| ---- | ------ |\n' +
+      '| Carboidrati (di cui zuccheri 5 g) | 30 g |\n| Grassi (di cui saturi 3 g) | 10 g |\n| Energia kcal (kJ) | 270 |\n'
+    expect(mapPublishedRow(row(table))?.nutrition?.per100g).toEqual({ carbs: 30, fat: 10, kcal: 270 })
+  })
   it('keeps the main nutrient when sub-items follow it', () => {
     const table = '## VALORI NUTRIZIONALI\n\n|      | x 100g |\n| ---- | ------ |\n' +
       '| Grassi | 20 g |\n| Grassi saturi | 8 g |\n| Carboidrati | 30 g |\n| di cui zuccheri | 5 g |\n| Kcal | 380 |\n'

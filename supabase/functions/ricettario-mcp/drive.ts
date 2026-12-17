@@ -212,10 +212,12 @@ export async function listApprovedImages(max = 500): Promise<{ files: DriveListi
       if (response.status === 403 || response.status === 404) {
         throw new ToolError("Cartella delle foto approvate non accessibile: verifica che sia condivisa con il ricettario.");
       }
-      if (!response.ok || !Array.isArray(body?.files)) {
+      // An empty folder may omit «files»; a missing or non-JSON body is an error.
+      const list = body && typeof body === "object" && !body.error ? body.files ?? [] : null;
+      if (!response.ok || !Array.isArray(list)) {
         throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
       }
-      for (const file of body.files) {
+      for (const file of list) {
         const size = Number(file?.size);
         if (
           typeof file?.id !== "string" || !idPattern.test(file.id) || file.trashed === true ||

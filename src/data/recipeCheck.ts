@@ -127,7 +127,8 @@ interface NutritionTable { per100?: Macros; serving?: Macros; servingLabel: stri
 // Sub-items («Grassi saturi», «di cui zuccheri», «Energia (kJ)», fibre) are not main nutrients.
 const subItem = /satur|zuccher|sugar|di cui|of which|\bkj\b|fibr|insatur|unsatur|trans\b/i
 function fieldOf(label: string): Field | null {
-  if (subItem.test(label)) return null
+  // Words in brackets only qualify the row: «Carboidrati (di cui zuccheri 5 g)» is still carbohydrates.
+  if (subItem.test(label.replace(/\([^)]*\)/g, ''))) return null
   if (/^(?:kcal|energi|calori)/i.test(label)) return 'kcal'
   if (/^(?:pro\b|protein)/i.test(label)) return 'protein'
   if (/^(?:cho\b|carb)/i.test(label)) return 'carbs'
@@ -258,8 +259,8 @@ function unitFindings(index: number, unit: string, quantity: number, textIt: str
   // structured fields. The site shows the structured amount (parseIngredient).
   if (!extractNumbers(textIt.replace(/\b00\b|\b\d+(?:[.,]\d+)?\s*%/g, ''), 'it').length) return
   const numbers = extractNumbers(textIt, 'it')
-  // 1% or 0.005 (two-decimal rounding): «⅓» is stored as 0.33.
-  const same = (value: number) => Math.abs(value - quantity) <= Math.max(0.005, Math.abs(quantity) * 0.01)
+  // 0.005 covers two-decimal rounding («⅓» is stored as 0.33) and nothing more.
+  const same = (value: number) => Math.abs(value - quantity) <= 0.005
   if (!numbers.some(n => same(n.value))) {
     out.push({ livello: 'errore', campo: `ingredienti.${index}.quantity`, messaggio: `${label}: quantity ${fmt(quantity)} non compare nel testo italiano «${textIt}»` })
     return

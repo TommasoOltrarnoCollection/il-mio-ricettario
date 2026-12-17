@@ -314,7 +314,7 @@ describe('correzioni della revisione indipendente', () => {
     expect(quiet(row)).toEqual([])
     expect(parseNutritionTable('|x|x 100 g|\n|---|---|\n|Grassi|20 g|\n|Grassi saturi|8 g|', 'it')?.per100?.fat).toBe(20)
   })
-  it('flags a site value that differs from the table (thousands read as decimals)', () => {
+  it('does not flag a correct thousands separator on the site', () => {
     const row = edit(recipe(), 'it', '|Kcal|210|840|', '|Kcal|210|1.040|')
     const en = edit(row, 'en', '|Kcal|210|840|', '|Kcal|210|1,040|')
     expect(has(checkRecipe(en), 'nutrizione.sito', 'errore')).toBe(false)
@@ -328,6 +328,11 @@ describe('correzioni della revisione indipendente', () => {
     row.recipe_ingredients[0] = { ...row.recipe_ingredients[0], text_it: 'Farina 00 – 1.500 g', text_en: 'Italian 00 flour – 1,500 g', quantity: 1500 }
     row.recipe_ingredients[1] = { ...row.recipe_ingredients[1], text_it: 'Olio – ⅓ cucchiai', text_en: 'Oil – ⅓ tablespoons', quantity: 0.33 }
     expect(checkRecipe(row).filter(f => /^ingredienti\.[12]\./.test(f.campo))).toEqual([])
+  })
+  it('still flags a quantity that differs by 1%', () => {
+    const row = recipe()
+    row.recipe_ingredients[0] = { ...row.recipe_ingredients[0], text_it: 'Farina 00 – 202 g', text_en: 'Italian 00 flour – 202 g' }
+    expect(has(checkRecipe(row), 'ingredienti.1.quantity', 'errore')).toBe(true)
   })
   it('warns on a draft without any photo', () => {
     const row = recipe({ status: 'draft', recipe_photos: [] })
