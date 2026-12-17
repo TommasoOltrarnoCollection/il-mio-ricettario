@@ -141,7 +141,7 @@ https://supabase.com/docs/guides/local-development/local-and-hosted-projects .
    this release and the previous one. The worker digest covers its packaged
    file list and their bytes. The domain file is checked separately. The Pages
    build excludes demonstration recipes and photos. The manual release workflow
-   rejects an empty, partial or oversized public catalog: it requires exactly 31 distinct
+   rejects an empty, partial or oversized public catalog: it requires exactly 32 distinct
    published records with original IT and reviewed EN text before uploading an
    artifact. Match the private F7 source inventory separately; a public count
    alone cannot prove source identity or content correctness.

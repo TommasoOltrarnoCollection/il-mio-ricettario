@@ -27,7 +27,7 @@ const method = /^(?:preparazion[ei]|procediment[oi]|metodo|passaggi|istruzioni|p
 const nutrition = /nutri(?:zion|tion)/i
 const ingredients = /^(?:ingredienti|ingredients)\b/i
 
-function readSections(text: Row, ingredientLines: Set<string>) {
+export function readSections(text: Row, ingredientLines: Set<string>) {
   const parts = sections(text)
   const steps: {title: string; text: string}[] = []
   const notes: string[] = []
@@ -270,7 +270,7 @@ const validPhotoPath = /^[a-z0-9/_-]+\.(?:jpe?g|png|webp|avif)$/
 export function storagePhotoPath(path: string): boolean {
   return validPhotoPath.test(path) && path.split('/').every(Boolean)
 }
-function tableValue(markdown: string, label: RegExp): string {
+export function tableValue(markdown: string, label: RegExp): string {
   for (const line of markdown.split('\n')) {
     const cells = line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.replace(/[*_]/g, '').trim())
     if (cells.length >= 2 && label.test(cells[0])) return cells[1]
@@ -307,14 +307,25 @@ function moldDiameter(info: string, italian: Row): number | undefined {
   return diameter >= 10 && diameter <= 50 && (!declared || !mentioned || declared[1] === mentioned[1]) ? diameter : undefined
 }
 
+/** IT «1.061» and EN «1,061» are thousands; the other sign is the decimal separator. */
+function tableNumber(text: string, lang: 'it' | 'en'): number {
+  const thousands = lang === 'it' ? /^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/ : /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/
+  const clean = thousands.test(text) ? text.replace(lang === 'it' ? /\./g : /,/g, '') : text
+  return /^\d+(?:[.,]\d+)?$/.test(clean) ? Number(clean.replace(',', '.')) : NaN
+}
+
 function readNutrition(raw: Localized): Nutrition | null {
   if (!raw.it && !raw.en) return null
   const result: Nutrition = {raw}
   const names: [RegExp, keyof Nutrients][] = [
-    [/\bkcal\b|energia|energy/i, 'kcal'], [/carboidrat|carbohydrat|^carbs/i, 'carbs'],
-    [/protein/i, 'protein'], [/^grassi\b|^fat(?:s)?\b/i, 'fat'],
+    // Pro/Cho are the abbreviations used by the recipe template (Pro, Cho, Fat, Kcal).
+    [/\bkcal\b|energia|energy/i, 'kcal'], [/carboidrat|carbohydrat|^carbs|^cho\b/i, 'carbs'],
+    [/protein|^pro\b/i, 'protein'], [/^grassi\b|^fat(?:s)?\b/i, 'fat'],
   ]
   // Keep every unrecognized source field in raw; extract only explicitly headed columns and units.
+  // Sub-items («Grassi saturi», «di cui zuccheri», kJ) never replace the main nutrient.
+  const subItem = /satur|zuccher|sugar|di cui|of which|\bkj\b|fibr|insatur|unsatur|trans\b/i
+  const lang = raw.it ? 'it' : 'en'
   const table = (raw.it || raw.en).split('\n').filter(line => line.trim().startsWith('|'))
     .map(line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim()))
   const columns = table.find(cells => cells.some(cell => /100\s*g\b/i.test(cell)) || cells.some(cell => /porzione|per serving/i.test(cell)))
@@ -324,14 +335,19 @@ function readNutrition(raw: Localized): Nutrition | null {
     if (index < 1) continue
     const nutrients: Nutrients = {}
     for (const row of table) {
-      const field = names.find(([expression]) => expression.test(row[0]))?.[1]
-      if (!field) continue
-      const value = row[index]?.match(/^(\d+(?:[.,]\d+)?)\s*(g|kcal)?$/i)
+      // Words in brackets only qualify the row: «Carboidrati (di cui zuccheri 5 g)» is still carbohydrates.
+      const field = subItem.test(row[0].replace(/\([^)]*\)/g, '')) ? undefined : names.find(([expression]) => expression.test(row[0]))?.[1]
+      // The first row of a nutrient wins: later rows can only be details.
+      if (!field || nutrients[field] !== undefined) continue
+      const value = row[index]?.match(/^(\d+(?:[.,]\d+)*)\s*(g|kcal)?$/i)
       const expected = field === 'kcal' ? 'kcal' : 'g'
       if (!value) continue
-      const correctUnit = value[2] ? value[2].toLowerCase() === expected : new RegExp('\\b' + expected + '\\b', 'i').test(row[0])
+      // The template rows Pro, Cho and Fat are always in grams, also without a written unit.
+      const implicit = expected === 'g' && /^(?:pro|cho|fat)$/i.test(row[0])
+      const correctUnit = value[2] ? value[2].toLowerCase() === expected : implicit || new RegExp('\\b' + expected + '\\b', 'i').test(row[0])
       if (!correctUnit) continue
-      nutrients[field] = Number(value[1].replace(',', '.'))
+      const amount = tableNumber(value[1], lang)
+      if (Number.isFinite(amount)) nutrients[field] = amount
     }
     if (Object.keys(nutrients).length) result[basis] = nutrients
   }

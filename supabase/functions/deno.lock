@@ -1,13 +1,29 @@
 {
   "version": "4",
   "specifiers": {
+    "npm:@jsquash/jpeg@1.6.0": "1.6.0",
+    "npm:@jsquash/png@3.1.1": "3.1.1",
+    "npm:@jsquash/webp@1.5.0": "1.5.0",
     "npm:@micsob/bring-api-client@3.0.1": "3.0.1",
     "npm:@modelcontextprotocol/server@2.4.0": "2.4.0",
     "npm:@supabase/supabase-js@2.120.0": "2.120.0",
     "npm:@types/node@*": "22.5.4",
+    "npm:wasm-feature-detect@1.10.1": "1.10.1",
     "npm:zod@4.6.7": "4.6.7"
   },
   "npm": {
+    "@jsquash/jpeg@1.6.0": {
+      "integrity": "sha512-zwN46Awh1VM6gXlIcALwb5WzqK5H2e6+Awcs1QP8AvS8ohsK/sbE4esvmH4jhlhW7+CgiUUww66vg0aTnlSIMA=="
+    },
+    "@jsquash/png@3.1.1": {
+      "integrity": "sha512-C10pc+0H6j0h8fENOfnGOvkXCmvpSQTDGlfGd0sHphZhPSGTyLjIrHba0FaZZdsKqA/wlmhYicUHb92vfZphaw=="
+    },
+    "@jsquash/webp@1.5.0": {
+      "integrity": "sha512-KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw==",
+      "dependencies": [
+        "wasm-feature-detect"
+      ]
+    },
     "@micsob/bring-api-client@3.0.1": {
       "integrity": "sha512-klXgLt/xJ1Rri6oBE3lMHbdXDxujJZGkM/5D+J3xwPHctm/Qe2rylskQnt5q6bpjIx62i6Zi0pbUMncKyD8HWg=="
     },
@@ -84,15 +100,22 @@
     "undici-types@6.19.8": {
       "integrity": "sha512-ve2KP6f/JnbPBFyobGHuerC9g1FYGn/F8n1LWTwNxCEzd6IfqTwUQcNXgEtmmQ6DlRrC1hrSrBnCZPokRrDHjw=="
     },
+    "wasm-feature-detect@1.10.1": {
+      "integrity": "sha512-+wz9+WpMKgQ7H1tm41nJbFwAvwX4DqY0jNY8Blw5Qe6hHg1yhCJ+AqU0R4lgX7p3pyo8irYIl1+mMNoBwSj2Zg=="
+    },
     "zod@4.6.7": {
       "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="
     }
   },
   "workspace": {
     "dependencies": [
+      "npm:@jsquash/jpeg@1.6.0",
+      "npm:@jsquash/png@3.1.1",
+      "npm:@jsquash/webp@1.5.0",
       "npm:@micsob/bring-api-client@3.0.1",
       "npm:@modelcontextprotocol/server@2.4.0",
       "npm:@supabase/supabase-js@2.120.0",
+      "npm:wasm-feature-detect@1.10.1",
       "npm:zod@4.6.7"
     ]
   }

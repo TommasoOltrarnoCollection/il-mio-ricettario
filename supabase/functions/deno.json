@@ -3,7 +3,11 @@
     "@modelcontextprotocol/server": "npm:@modelcontextprotocol/server@2.4.0",
     "@micsob/bring-api-client": "npm:@micsob/bring-api-client@3.0.1",
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
-    "zod": "npm:zod@4.6.7"
+    "zod": "npm:zod@4.6.7",
+    "@jsquash/webp/": "npm:/@jsquash/webp@1.5.0/",
+    "@jsquash/png/": "npm:/@jsquash/png@3.1.1/",
+    "@jsquash/jpeg/": "npm:/@jsquash/jpeg@1.6.0/",
+    "wasm-feature-detect": "npm:wasm-feature-detect@1.10.1"
   },
   "nodeModulesDir": "none"
 }

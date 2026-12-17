@@ -7,22 +7,22 @@ const complete = id => ({id:String(id), slug:`ricetta-${id}`, status:'published'
   {locale:'en', title:`Recipe ${id}`, translation_state:'reviewed'},
 ]});
 
-const rows = Array.from({length:31}, (_, n) => complete(n));
+const rows = Array.from({length:32}, (_, n) => complete(n));
 
-test('release accepts exactly 31 distinct, reviewed bilingual public recipes', () => {
-  assert.deepEqual(verifyReleaseCatalog(rows), {count:31, ids:31});
+test('release accepts exactly 32 distinct, reviewed bilingual public recipes', () => {
+  assert.deepEqual(verifyReleaseCatalog(rows), {count:32, ids:32});
 });
 
 test('release rejects empty, partial, duplicated, draft and incomplete catalogues', () => {
-  const firstThirty = rows.slice(0, 30);
-  const last = rows[30];
-  assert.throws(() => verifyReleaseCatalog([]), /Expected 31/);
-  assert.throws(() => verifyReleaseCatalog(firstThirty), /Expected 31/);
-  assert.throws(() => verifyReleaseCatalog([...rows, complete(31)]), /Expected 31/);
-  assert.throws(() => verifyReleaseCatalog([...firstThirty, {...last, id:rows[0].id}]), /Duplicate/);
-  assert.throws(() => verifyReleaseCatalog([...firstThirty, {...last, slug:rows[0].slug}]), /Duplicate/);
-  assert.throws(() => verifyReleaseCatalog([...firstThirty, {...last, status:'draft'}]), /Invalid/);
-  assert.throws(() => verifyReleaseCatalog([...firstThirty, {...last, recipe_texts:[last.recipe_texts[0]]}]), /Incomplete/);
+  const firstThirtyOne = rows.slice(0, 31);
+  const last = rows[31];
+  assert.throws(() => verifyReleaseCatalog([]), /Expected 32/);
+  assert.throws(() => verifyReleaseCatalog(firstThirtyOne), /Expected 32/);
+  assert.throws(() => verifyReleaseCatalog([...rows, complete(32)]), /Expected 32/);
+  assert.throws(() => verifyReleaseCatalog([...firstThirtyOne, {...last, id:rows[0].id}]), /Duplicate/);
+  assert.throws(() => verifyReleaseCatalog([...firstThirtyOne, {...last, slug:rows[0].slug}]), /Duplicate/);
+  assert.throws(() => verifyReleaseCatalog([...firstThirtyOne, {...last, status:'draft'}]), /Invalid/);
+  assert.throws(() => verifyReleaseCatalog([...firstThirtyOne, {...last, recipe_texts:[last.recipe_texts[0]]}]), /Incomplete/);
   const unreviewed = {...last.recipe_texts[1], translation_state:'draft'};
-  assert.throws(() => verifyReleaseCatalog([...firstThirty, {...last, recipe_texts:[last.recipe_texts[0], unreviewed]}]), /Incomplete/);
+  assert.throws(() => verifyReleaseCatalog([...firstThirtyOne, {...last, recipe_texts:[last.recipe_texts[0], unreviewed]}]), /Incomplete/);
 });
