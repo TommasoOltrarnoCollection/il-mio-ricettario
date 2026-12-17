@@ -572,6 +572,56 @@ Deno.test("elenca_foto_drive: approved folders only, images only, ranked by file
   }
 });
 
+Deno.test("elenca_foto_drive: permission first, every folder, only importable files, Drive errors", async () => {
+  const { key } = await serviceAccount();
+  const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: `${approved},${other}` });
+  const priorFetch = driveTransport.fetch;
+  let driveCalls = 0;
+  let override: (() => Response) | undefined;
+  const file = (id: string, name: string, parent: string, modifiedTime: string, size = "1000") => ({
+    id, name, mimeType: "image/jpeg", size, modifiedTime, parents: [parent], trashed: false,
+  });
+  try {
+    driveTransport.fetch = async (input: string) => {
+      driveCalls++;
+      if (input === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "drive-token", expires_in: 3600 });
+      const folderId = new URL(input).searchParams.get("q")?.split("'")[1];
+      if (override) return override();
+      return Response.json({
+        files: folderId === approved
+          ? [
+            file("1aaaaaaaaaaaaaaaaaaaaaaaaa", "vecchia.jpg", approved, "2026-11-01T10:00:00Z"),
+            file("1bbbbbbbbbbbbbbbbbbbbbbbbb", "vuota.jpg", approved, "2026-12-15T10:00:00Z", "0"),
+            file("1ccccccccccccccccccccccccc", "enorme.jpg", approved, "2026-12-15T10:00:00Z", String(21 * 1024 * 1024)),
+          ]
+          : [file("1ddddddddddddddddddddddddd", "nuova.jpg", other, "2026-12-16T10:00:00Z")],
+      });
+    };
+
+    // Without the author permission, Drive is never contacted.
+    const { db } = fakeDatabase("published");
+    const denied = { ...db, rpc: () => Promise.resolve({ data: null, error: null }) };
+    const refused = await tools(denied as never).elenca({ limite: 20 });
+    equal(refused.isError, true);
+    match(parse(refused).errore, /Permesso di caricamento mancante/);
+    equal(driveCalls, 0);
+
+    const { elenca } = tools(db);
+    const listed = parse(await elenca({ limite: 20 }));
+    deepStrictEqual(listed.foto.map((item: { nome: string }) => item.nome), ["nuova.jpg", "vecchia.jpg"]);
+    equal(listed.totale_cartella, 2);
+    equal(listed.troncato, undefined);
+
+    override = () => Response.json({ error: { errors: [{ reason: "userRateLimitExceeded" }] } }, { status: 403 });
+    match(parse(await elenca({ limite: 20 })).errore, /limita le richieste/);
+    override = () => new Response("<html>errore</html>", { status: 200 });
+    match(parse(await elenca({ limite: 20 })).errore, /non risponde/);
+  } finally {
+    driveTransport.fetch = priorFetch;
+    restore();
+  }
+});
+
 Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async () => {
   const origin = "https://project.example";
   const user = "12345678-1000-4000-8000-000000000001";

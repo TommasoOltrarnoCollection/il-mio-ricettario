@@ -23,15 +23,19 @@ const sortedRows = (value: unknown) => rows(value).sort((a, b) => Number(a.ordin
 export interface NumberToken { value: number; text: string; imperial: boolean }
 
 const FRACTIONS: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 }
-const imperialUnit = /^\s*(?:°\s*F\b|oz\b|ounces?\b|lbs?\b|pounds?\b|inch(?:es)?\b|in\b|fl\.?\s*oz\b|cups?\b|quarts?\b|pints?\b)/i
+const imperialUnit = /^\s*(?:°\s*F\b|oz\b|ounces?\b|lbs?\b|pounds?\b|inch(?:es)?\b|fl\.?\s*oz\b|cups?\b|quarts?\b|pints?\b)/i
+// «in» is an inch only in English: in Italian it is a preposition («3 in padella»).
+const englishInch = /^\s*(?:in\b|")/i
 const tokenPattern = /(\d+)\s+(\d+)\/(\d+)|(\d+)\/(\d+)|(\d+(?:[.,]\d+)*)\s*([¼½¾⅓⅔⅛])?|([¼½¾⅓⅔⅛])/g
 
 function localizedNumber(raw: string, lang: Lang): number {
   // IT "1.100" and EN "1,100" are thousands separators; the other sign is the decimal one.
-  const thousands = lang === 'it' ? /^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/ : /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/
+  const thousands = lang === 'it' ? /^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/ : /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/
   const clean = thousands.test(raw) ? raw.replace(lang === 'it' ? /\./g : /,/g, '') : raw
   return Number(clean.replace(',', '.'))
 }
+
+const isImperial = (tail: string, lang: Lang) => imperialUnit.test(tail) || (lang === 'en' && englishInch.test(tail))
 
 /** Every numeric value in a text: decimals with either separator, fractions, ranges (both ends). */
 export function extractNumbers(input: string, lang: Lang): NumberToken[] {
@@ -47,7 +51,7 @@ export function extractNumbers(input: string, lang: Lang): NumberToken[] {
     const end = (m.index ?? 0) + m[0].length
     const tail = text.slice(end)
     const unit = tail.match(/^\s*([A-Za-zÀ-ÿ°%’']{1,12})/)?.[1] ?? ''
-    result.push({ value, text: (m[0].trim() + (unit ? ' ' + unit : '')).replace(/\s+/g, ' '), imperial: imperialUnit.test(tail.replace(/^\s*(?:[–-]|to)\s*\d+(?:[.,]\d+)*/i, '')) })
+    result.push({ value, text: (m[0].trim() + (unit ? ' ' + unit : '')).replace(/\s+/g, ' '), imperial: isImperial(tail.replace(/^\s*(?:[–-]|to)\s*\d+(?:[.,]\d+)*/i, ''), lang) })
   }
   return result
 }
@@ -120,7 +124,10 @@ const FIELDS: Field[] = ['kcal', 'protein', 'carbs', 'fat']
 const FIELD_NAME: Record<Field, string> = { kcal: 'kcal', protein: 'proteine', carbs: 'carboidrati', fat: 'grassi' }
 interface NutritionTable { per100?: Macros; serving?: Macros; servingLabel: string }
 
+// Sub-items («Grassi saturi», «di cui zuccheri», «Energia (kJ)», fibre) are not main nutrients.
+const subItem = /satur|zuccher|sugar|di cui|of which|\bkj\b|fibr|insatur|unsatur|trans\b/i
 function fieldOf(label: string): Field | null {
+  if (subItem.test(label)) return null
   if (/^(?:kcal|energi|calori)/i.test(label)) return 'kcal'
   if (/^(?:pro\b|protein)/i.test(label)) return 'protein'
   if (/^(?:cho\b|carb)/i.test(label)) return 'carbs'
@@ -141,7 +148,8 @@ export function parseNutritionTable(markdown: string, lang: Lang): NutritionTabl
     for (const cells of table) {
       const field = fieldOf(cells[0] ?? '')
       const m = (cells[index] ?? '').match(/^~?(\d+(?:[.,]\d+)*)\s*(g|kcal)?$/i)
-      if (!field || !m) continue
+      // The first row of a nutrient wins: later rows can only be details.
+      if (!field || !m || macros[field] !== undefined) continue
       macros[field] = localizedNumber(m[1], lang)
     }
     return Object.keys(macros).length ? macros : undefined
@@ -250,7 +258,9 @@ function unitFindings(index: number, unit: string, quantity: number, textIt: str
   // structured fields. The site shows the structured amount (parseIngredient).
   if (!extractNumbers(textIt.replace(/\b00\b|\b\d+(?:[.,]\d+)?\s*%/g, ''), 'it').length) return
   const numbers = extractNumbers(textIt, 'it')
-  if (!numbers.some(n => Math.abs(n.value - quantity) < 1e-6)) {
+  // 1% or 0.005 (two-decimal rounding): «⅓» is stored as 0.33.
+  const same = (value: number) => Math.abs(value - quantity) <= Math.max(0.005, Math.abs(quantity) * 0.01)
+  if (!numbers.some(n => same(n.value))) {
     out.push({ livello: 'errore', campo: `ingredienti.${index}.quantity`, messaggio: `${label}: quantity ${fmt(quantity)} non compare nel testo italiano «${textIt}»` })
     return
   }
@@ -259,8 +269,10 @@ function unitFindings(index: number, unit: string, quantity: number, textIt: str
     return
   }
   if (countableUnit.test(unit)) {
-    const near = new RegExp('(?:^|[^\\d.,])' + String(quantity).replace('.', '[.,]') + '\\s*' + unit + '\\b', 'i')
-    if (!near.test(textIt)) {
+    // The unit must follow the same number (values compared, so «1.500 g» matches 1500).
+    const unitAfter = new RegExp('^\\s*' + unit + '\\b', 'i')
+    const near = numbers.some(n => same(n.value) && unitAfter.test(n.text.replace(/^\S+\s*/, '')))
+    if (!near) {
       const other = textIt.match(/\d\s*(kg|g|ml|cl|dl|l)\b/i)?.[1]
       out.push({
         livello: other && other.toLowerCase() !== unit.toLowerCase() ? 'errore' : 'avviso', campo: `ingredienti.${index}.unit`,
@@ -477,10 +489,22 @@ function run(row: Row, input: unknown, out: Finding[]) {
       if (missing.length) {
         out.push({ livello: 'avviso', campo: 'nutrizione.sito', messaggio: `Il sito non estrae ${missing.map(f => FIELD_NAME[f]).join(' e ')} dalla tabella (etichette non riconosciute da readNutrition)` })
       }
+      const sitePortion = mapped0?.nutrition?.perServing
+      for (const [basis, table, shown] of [['per 100 g', wanted, site], ['per porzione', a?.serving, sitePortion]] as const) {
+        for (const f of FIELDS) {
+          const value = table?.[f], displayed = shown?.[f]
+          if (value !== undefined && displayed !== undefined && Math.abs(value - displayed) > 1e-6) {
+            out.push({ livello: 'errore', campo: 'nutrizione.sito', messaggio: `Il sito mostra ${FIELD_NAME[f]} ${basis} ${fmt(displayed)} invece di ${fmt(value)}` })
+          }
+        }
+      }
     }
   }
 
   // ---- publication and photos
+  if (!published && !rows(row.recipe_photos).length && !approvedPhoto(slug, { it: str(it?.title), en: str(en?.title) })) {
+    out.push({ livello: 'avviso', campo: 'foto', messaggio: 'Bozza senza foto: cercala con elenca_foto_drive e associala prima o dopo la pubblicazione' })
+  }
   if (published) {
     const mapped = mapPublishedRow(input)
     if (!mapped) {

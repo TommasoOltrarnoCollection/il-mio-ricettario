@@ -34,3 +34,16 @@ describe('nutrition table', () => {
     expect(mapPublishedRow(row(table))?.nutrition?.per100g).toEqual({ kcal: 359 })
   })
 })
+
+describe('nutrition table: thousands and sub-items', () => {
+  it('reads an Italian thousands separator as thousands, not as a decimal', () => {
+    const table = '## VALORI NUTRIZIONALI\n\n|      | x 100g | x porzione |\n| ---- | ------ | ---------- |\n' +
+      '| Pro  | 20,1   | 70,3       |\n| Kcal | 303    | 1.061      |\n'
+    expect(mapPublishedRow(row(table))?.nutrition?.perServing).toEqual({ protein: 70.3, kcal: 1061 })
+  })
+  it('keeps the main nutrient when sub-items follow it', () => {
+    const table = '## VALORI NUTRIZIONALI\n\n|      | x 100g |\n| ---- | ------ |\n' +
+      '| Grassi | 20 g |\n| Grassi saturi | 8 g |\n| Carboidrati | 30 g |\n| di cui zuccheri | 5 g |\n| Kcal | 380 |\n'
+    expect(mapPublishedRow(row(table))?.nutrition?.per100g).toEqual({ fat: 20, carbs: 30, kcal: 380 })
+  })
+})

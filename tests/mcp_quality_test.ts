@@ -32,7 +32,7 @@ function row(englishOven: string, extra: Record<string, unknown> = {}) {
       { ordinal: 0, text_it: "Farina 00", text_en: "Italian 00 flour", quantity: 200, unit: "g", scalable: true, group_it: "", group_en: "" },
     ],
     recipe_links: [],
-    recipe_photos: [],
+    recipe_photos: [{ ordinal: 0, object_path: "recipes/pasta-di-prova/1.webp", alt_it: "Un piatto", alt_en: "A dish" }],
     ...extra,
   };
 }
@@ -82,11 +82,16 @@ Deno.test("verifica_ricetta: coherent draft, read only", async () => {
 });
 
 Deno.test("verifica_ricetta: a different number in English is an error", async () => {
-  const { call } = tool(row("200"));
+  const { call, reads } = tool(row("200"));
   const data = JSON.parse((await call({ slug: "pasta-di-prova" })).content[0].text);
+  deepStrictEqual(reads, ["recipes.slug=pasta-di-prova"]);
   equal(data.esito, "da correggere");
-  ok(data.errori.length >= 1, JSON.stringify(data));
-  match(JSON.stringify(data.errori), /180/);
+  ok(
+    data.errori.some((item: { livello: string; messaggio: string }) =>
+      item.livello === "errore" && /180/.test(item.messaggio) && /200/.test(item.messaggio)
+    ),
+    JSON.stringify(data),
+  );
 });
 
 Deno.test("verifica_ricetta: pending English on a draft is a warning", async () => {

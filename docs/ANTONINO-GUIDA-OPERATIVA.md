@@ -35,7 +35,7 @@ Legenda: **L** = sola lettura; **S** = scrittura privata (bozza, archivio privat
 
 | Strumento | Tipo | Uso |
 |---|---|---|
-| `elenca_foto_drive` | L | Elenca le foto della cartella Drive «Foto approvate Antonino». Con `cerca` (per esempio il titolo) mostra prima i nomi più simili. |
+| `elenca_foto_drive` | L | Elenca le foto importabili della cartella Drive «Foto approvate Antonino» (al massimo le 500 più recenti). Con `cerca` (per esempio il titolo) mostra prima i nomi più simili. |
 | `importa_foto_drive` | S | Scarica la foto da Drive in sola lettura, la converte in WebP fino a 1 MiB senza metadati e la salva nell'archivio privato. Restituisce `object_path`, `impronta` e un'anteprima. Ripetere non crea copie. |
 | `associa_foto_ricetta` | S / P | Collega la foto preparata. Controlla il file byte per byte contro l'impronta. Ricetta pubblicata: serve `conferma_pubblicazione=true` dopo l'OK di Tommaso. |
 | `leggi_foto_ricetta` | L | Mostra una foto già collegata. |
@@ -76,7 +76,7 @@ Legenda: **L** = sola lettura; **S** = scrittura privata (bozza, archivio privat
 2. Crea la bozza con `crea_bozza` (requestId nuovo).
 3. Prepara la traduzione inglese e salvala con `aggiorna_traduzione` (`reviewed` dopo il controllo riga per riga). Salva gli ingredienti inglesi con `modifica_ricetta`.
 4. Collega la foto (procedura 3.2). Nella bozza la foto resta privata.
-5. Esegui `verifica_ricetta`. Correggi gli errori con `modifica_ricetta` e ripeti.
+5. Esegui `verifica_ricetta`. Per ogni errore, rileggi il punto indicato nella ricetta. Se l'errore è reale, correggilo con `modifica_ricetta` e ripeti il controllo. Se la segnalazione ti sembra sbagliata, non modificare i valori: chiedi a Tommaso.
 6. Mostra a Tommaso la scheda (titolo, ID, revisione, avvisi rimasti) e chiedi l'OK per quella revisione.
 7. Dopo l'OK, esegui `pubblica_ricetta` con la revisione e un requestId nuovo.
 8. Verifica con `leggi_ricetta` (stato `published`) e sulla pagina pubblica IT/EN.

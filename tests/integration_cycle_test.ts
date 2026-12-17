@@ -184,7 +184,23 @@ Deno.test({
         return Promise.resolve(Response.json({ access_token: "drive-cycle-token", expires_in: 3600 }));
       }
       equal(new Headers(init?.headers).get("authorization"), "Bearer drive-cycle-token");
-      const id = decodeURIComponent(new URL(input).pathname.split("/").at(-1)!);
+      const url = new URL(input);
+      if (url.pathname === "/drive/v3/files") {
+        // Listing of the approved folder (elenca_foto_drive).
+        equal(url.searchParams.get("q"), `'${driveFolder}' in parents and trashed = false`);
+        return Promise.resolve(Response.json({
+          files: [...files].map(([fileId, item], index) => ({
+            id: fileId,
+            name: index === 0 ? "torta di mele.png" : "altra foto.png",
+            mimeType: "image/png",
+            size: String(item.bytes.length),
+            modifiedTime: `2026-12-1${index}T10:00:00Z`,
+            parents: [driveFolder],
+            trashed: false,
+          })),
+        }));
+      }
+      const id = decodeURIComponent(url.pathname.split("/").at(-1)!);
       const file = files.get(id);
       if (!file) return Promise.resolve(new Response(null, { status: 404 }));
       if (input.includes("alt=media")) return Promise.resolve(new Response(file.bytes as BodyInit));
@@ -387,9 +403,15 @@ Deno.test({
         /^150\b/,
       );
 
+      // f0. The photo is found by recipe title, without copying a Drive link.
+      const listed = await tool("elenca_foto_drive", { cerca: "Torta di mele", limite: 5 });
+      ok(!listed.error, JSON.stringify(listed.data));
+      equal(listed.data.totale_cartella, 2);
+      equal(listed.data.foto[0].drive_id, firstDrive);
+
       // f. Drive import: private WebP of at most 1 MiB, preview, idempotent.
       const photoPrefix = `${folder}/mcp/${id}`;
-      const imported = await tool("importa_foto_drive", { id, drive: firstDrive });
+      const imported = await tool("importa_foto_drive", { id, drive: listed.data.foto[0].drive_id });
       ok(!imported.error, JSON.stringify(imported.data));
       equal(imported.data.duplicata, false);
       equal(imported.data.associata, false);
@@ -550,7 +572,7 @@ Deno.test({
         `${path1}:0,${path2}:1`,
       );
       equal(await psql(`select status || ':' || revision from public.recipes where id = '${id}'`), "published:6");
-      ok(driveCalls.every((call) => call.startsWith("https://oauth2.googleapis.com/") || call.startsWith("https://www.googleapis.com/drive/v3/files/")));
+      ok(driveCalls.every((call) => call.startsWith("https://oauth2.googleapis.com/") || call.startsWith("https://www.googleapis.com/drive/v3/files")));
     } finally {
       driveTransport.fetch = priorTransport;
       for (const [name, value] of previous) value === undefined ? Deno.env.delete(name) : Deno.env.set(name, value);

@@ -274,7 +274,7 @@ describe('foto', () => {
   it('warns on a published recipe without photos', () => {
     const row = recipe({ recipe_photos: [] })
     expect(has(checkRecipe(row), 'foto', 'avviso')).toBe(true)
-    expect(has(checkRecipe(recipe({ status: 'draft', recipe_photos: [] })), 'foto')).toBe(false)
+    expect(has(checkRecipe(recipe({ status: 'draft', recipe_photos: [] })), 'foto', 'errore')).toBe(false)
   })
   it('does not warn when the slug has an approved photo', () => {
     expect(has(checkRecipe(recipe({ slug: 'carbonara', recipe_photos: [] })), 'foto')).toBe(false)
@@ -304,5 +304,33 @@ describe('bozze e formato nativo', () => {
     row.recipe_texts[1].translation_state = 'pending'
     expect(has(checkRecipe(row), 'recipe_texts.en', 'avviso')).toBe(true)
     expect(has(checkRecipe(recipe({ status: 'draft' })), 'recipe_texts.en')).toBe(false)
+  })
+})
+
+describe('correzioni della revisione indipendente', () => {
+  it('ignores sub-items of a nutrient (saturated fat, sugars)', () => {
+    let row = edit(recipe(), 'it', '|Fat|10,0 g|40,0 g|', '|Fat|10,0 g|40,0 g|\n|Grassi saturi|4,0 g|16,0 g|')
+    row = edit(row, 'en', '|Fat|10.0 g|40.0 g|', '|Fat|10.0 g|40.0 g|\n|Saturated fat|4.0 g|16.0 g|')
+    expect(quiet(row)).toEqual([])
+    expect(parseNutritionTable('|x|x 100 g|\n|---|---|\n|Grassi|20 g|\n|Grassi saturi|8 g|', 'it')?.per100?.fat).toBe(20)
+  })
+  it('flags a site value that differs from the table (thousands read as decimals)', () => {
+    const row = edit(recipe(), 'it', '|Kcal|210|840|', '|Kcal|210|1.040|')
+    const en = edit(row, 'en', '|Kcal|210|840|', '|Kcal|210|1,040|')
+    expect(has(checkRecipe(en), 'nutrizione.sito', 'errore')).toBe(false)
+  })
+  it('does not read the Italian preposition «in» as inches', () => {
+    expect(extractNumbers('Cuoci 3 in padella', 'it')[0].imperial).toBe(false)
+    expect(extractNumbers('Cut into 3 in pieces', 'en')[0].imperial).toBe(true)
+  })
+  it('accepts recurring fractions and thousands in ingredient amounts', () => {
+    const row = recipe()
+    row.recipe_ingredients[0] = { ...row.recipe_ingredients[0], text_it: 'Farina 00 – 1.500 g', text_en: 'Italian 00 flour – 1,500 g', quantity: 1500 }
+    row.recipe_ingredients[1] = { ...row.recipe_ingredients[1], text_it: 'Olio – ⅓ cucchiai', text_en: 'Oil – ⅓ tablespoons', quantity: 0.33 }
+    expect(checkRecipe(row).filter(f => /^ingredienti\.[12]\./.test(f.campo))).toEqual([])
+  })
+  it('warns on a draft without any photo', () => {
+    const row = recipe({ status: 'draft', recipe_photos: [] })
+    expect(has(checkRecipe(row), 'foto', 'avviso')).toBe(true)
   })
 })

@@ -16,8 +16,9 @@ export function registerQuality(server: McpServer, db: Database) {
       description:
         "Controlla la coerenza di una ricetta: titoli e procedimento IT/EN, stessi numeri nelle due lingue " +
         "(quantità, tempi, temperature), quantità strutturate, porzioni, valori nutrizionali stimati (kcal coerenti " +
-        "con proteine, carboidrati e grassi) e foto. Sola lettura. Usalo prima di chiedere la pubblicazione: " +
-        "correggi gli errori e riferisci a Tommaso gli avvisi.",
+        "con proteine, carboidrati e grassi, valori mostrati dal sito) e foto. Sola lettura. Usalo prima di chiedere " +
+        "la pubblicazione. Per ogni errore rileggi il punto indicato: correggi solo gli errori reali e chiedi a " +
+        "Tommaso in caso di dubbio. Riferisci a Tommaso gli avvisi.",
       inputSchema: z.object({ id: z.uuid().optional(), slug: slug.optional() })
         .refine(({ id, slug }) => Boolean(id) !== Boolean(slug), "Indica un ID o uno slug."),
       annotations: { readOnlyHint: true, openWorldHint: false },

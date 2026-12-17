@@ -177,16 +177,23 @@ export type DriveListing = {
 const listUrl = "https://www.googleapis.com/drive/v3/files";
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 
-// The images directly inside the approved folders, newest first. The folder IDs
-// are validated (idPattern), so the query cannot be altered. Each returned file
-// is checked again against its parents: only what importa_foto_drive accepts.
-export async function listApprovedImages(max = 500): Promise<DriveListing[]> {
+// The images directly inside the approved folders that importa_foto_drive can
+// accept (JPEG, PNG or WebP, not empty, at most 20 MB), newest first. The folder
+// IDs are validated (idPattern), so the query cannot be altered. Each returned
+// file is checked again against its parents. Every folder is read (up to 10
+// pages of 200 files each) before the newest «max» files are kept.
+export async function listApprovedImages(max = 500): Promise<{ files: DriveListing[]; truncated: boolean }> {
   const folders = approvedFolders();
   const headers = { authorization: `Bearer ${await accessToken()}` };
   const files: DriveListing[] = [];
+  let truncated = false;
   for (const folder of folders) {
     let pageToken: string | undefined;
-    for (let page = 0; page < 10; page++) {
+    for (let page = 0; ; page++) {
+      if (page === 10) {
+        truncated = true;
+        break;
+      }
       const params = new URLSearchParams({
         q: `'${folder}' in parents and trashed = false`,
         fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,trashed,imageMediaMetadata(width,height))",
@@ -197,15 +204,23 @@ export async function listApprovedImages(max = 500): Promise<DriveListing[]> {
       });
       if (pageToken) params.set("pageToken", pageToken);
       const response = await driveTransport.fetch(`${listUrl}?${params}`, { headers });
+      const body = await response.json().catch(() => null);
+      const reason = String(body?.error?.errors?.[0]?.reason ?? "");
+      if (response.status === 429 || /rateLimit/i.test(reason)) {
+        throw new ToolError("Google Drive limita le richieste in questo momento: riprova tra qualche minuto.");
+      }
       if (response.status === 403 || response.status === 404) {
         throw new ToolError("Cartella delle foto approvate non accessibile: verifica che sia condivisa con il ricettario.");
       }
-      if (!response.ok) throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
-      const body = await response.json().catch(() => null);
-      for (const file of Array.isArray(body?.files) ? body.files : []) {
+      if (!response.ok || !Array.isArray(body?.files)) {
+        throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
+      }
+      for (const file of body.files) {
+        const size = Number(file?.size);
         if (
           typeof file?.id !== "string" || !idPattern.test(file.id) || file.trashed === true ||
-          !Array.isArray(file.parents) || !file.parents.includes(folder) || !imageTypes.includes(file.mimeType)
+          !Array.isArray(file.parents) || !file.parents.includes(folder) || !imageTypes.includes(file.mimeType) ||
+          !(size > 0) || size > maxSourceBytes
         ) continue;
         const width = Number(file.imageMediaMetadata?.width);
         const height = Number(file.imageMediaMetadata?.height);
@@ -213,17 +228,18 @@ export async function listApprovedImages(max = 500): Promise<DriveListing[]> {
           id: file.id,
           name: String(file.name ?? "").slice(0, 200),
           mimeType: file.mimeType,
-          size: Number(file.size) || 0,
+          size,
           modifiedTime: typeof file.modifiedTime === "string" ? file.modifiedTime : "",
           ...(width > 0 && height > 0 ? { width, height } : {}),
         });
-        if (files.length >= max) return files;
       }
-      pageToken = typeof body?.nextPageToken === "string" ? body.nextPageToken : undefined;
+      pageToken = typeof body.nextPageToken === "string" ? body.nextPageToken : undefined;
       if (!pageToken) break;
     }
   }
-  return files;
+  files.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
+  if (files.length > max) truncated = true;
+  return { files: files.slice(0, max), truncated };
 }
 
 // SHA-256 of an approved original, from Drive's checksum when available

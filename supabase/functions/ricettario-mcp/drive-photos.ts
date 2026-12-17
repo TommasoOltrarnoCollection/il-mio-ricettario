@@ -74,7 +74,7 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
     safeTool(async ({ cerca, limite }) => {
       // Same permission as importa_foto_drive: only editors see the folder.
       await uploadFolder(db);
-      const files = (await listApprovedImages()).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
+      const { files, truncated } = await listApprovedImages();
       const wanted = new Set(tokens(cerca ?? ""));
       const scored = files.map((file) => {
         const words = new Set(tokens(file.name.replace(/\.[a-z0-9]{2,5}$/i, "")));
@@ -92,6 +92,7 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       });
       return message({
         totale_cartella: files.length,
+        ...(truncated ? { troncato: true, nota_elenco: "Le cartelle contengono più file: considero solo i 500 più recenti." } : {}),
         foto: matching.slice(0, limite).map(show),
         ...(wanted.size && !matching.length
           ? { nota: "Nessun nome di file corrisponde alla ricerca: ecco le foto più recenti.", recenti: scored.slice(0, 5).map(show) }
