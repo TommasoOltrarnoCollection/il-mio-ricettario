@@ -22,12 +22,14 @@ const shortTimeout = 15_000;
 const downloadTimeout = 60_000;
 
 // File names come from Drive and are shown to the agent: they are data, never
-// instructions. Control, bidi and invisible characters are removed, spaces are
-// collapsed and the result is cut to 120 characters.
+// instructions. The name is normalized (NFKC); control characters become spaces;
+// format, bidi, private-use, lone surrogate and default-ignorable (invisible)
+// characters are removed; spaces are collapsed and the result is cut to 120 characters.
 export function safeFileName(value: unknown) {
   const text = String(value ?? "")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .normalize("NFKC")
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/[\p{Cf}\p{Cs}\p{Co}\p{Default_Ignorable_Code_Point}]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
   return Array.from(text).slice(0, 120).join("").trim();
@@ -156,7 +158,7 @@ async function driveGet(url: string, timeout: number) {
 // Quota errors: 429, or 403 with a rate-limit reason.
 function isRateLimited(response: Response, body: unknown) {
   const reason = String((body as { error?: { errors?: { reason?: unknown }[] } } | null)?.error?.errors?.[0]?.reason ?? "");
-  return response.status === 429 || /rateLimit/i.test(reason);
+  return response.status === 429 || /rateLimit|dailyLimit|quotaExceeded/i.test(reason);
 }
 
 export type DriveImage = { id: string; name: string; bytes: Uint8Array; sha256: string };
@@ -197,7 +199,14 @@ async function download(file: DriveFile) {
     const body = await response.json().catch(() => null);
     throw new ToolError(isRateLimited(response, body) ? rateLimited : "Download da Google Drive non riuscito.");
   }
-  const bytes = await readCapped(response, Math.min(file.size, maxSourceBytes), "Download da Google Drive incompleto: riprova.");
+  let bytes: Uint8Array;
+  try {
+    bytes = await readCapped(response, Math.min(file.size, maxSourceBytes), "Download da Google Drive incompleto: riprova.");
+  } catch (error) {
+    // A timeout or a network error while reading the body: same message as an unreachable Drive.
+    if (error instanceof ToolError) throw error;
+    throw new ToolError(unreachable);
+  }
   const sha256 = await sha256Hex(bytes);
   if (bytes.length !== file.size || (file.sha256Checksum && file.sha256Checksum !== sha256)) {
     throw new ToolError("Download da Google Drive incompleto: riprova.");

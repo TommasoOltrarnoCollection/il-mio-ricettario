@@ -857,6 +857,15 @@ Deno.test("M-4: file names are cleaned before they reach the agent", () => {
   equal(Array.from(safeFileName("\u{1F370}".repeat(300))).length, 120);
 });
 
+Deno.test("M-4 (review C): invisible characters, tags and lone surrogates are removed; NFKC applied", () => {
+  const tags = Array.from("ignore", (c) => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join("");
+  equal(safeFileName(`foto${tags}.jpg`), "foto.jpg");
+  equal(safeFileName("a\u061Cb\u2060c\u2064d\u180Ee\u00ADf\u034Fg\u3164h\uFE0Fi\u206Aj"), "abcdefghij");
+  equal(safeFileName("x\uD800y\uDFFFz"), "xyz");
+  equal(safeFileName("\uFF54\uFF4F\uFF52\uFF54\uFF41.jpg"), "torta.jpg");
+  equal(safeFileName("riga\u2028nuova\u2029riga"), "riga nuova riga");
+});
+
 type Scripted = {
   calls: { url: string; init: RequestInit }[];
   claims: Record<string, unknown>[];
@@ -946,6 +955,33 @@ Deno.test("M-2: rate limits on metadata and on download give the dedicated error
     await rejects(approvedDriveImage(driveId), /limita le richieste/);
     scripted((url) => url.includes("alt=media") ? new Response("x", { status: 500 }) : metadata());
     await rejects(approvedDriveImage(driveId), /Download da Google Drive non riuscito/);
+  });
+});
+
+Deno.test("M-2 (review C): daily and project quotas give the dedicated error", async () => {
+  await withDrive(async () => {
+    for (const reason of ["dailyLimitExceeded", "quotaExceeded"]) {
+      scripted(() => Response.json({ error: { errors: [{ reason }] } }, { status: 403 }));
+      await rejects(approvedDriveImage(driveId), /limita le richieste/);
+      scripted((url) =>
+        url.includes("alt=media") ? Response.json({ error: { errors: [{ reason }] } }, { status: 403 }) : metadata()
+      );
+      await rejects(approvedDriveImage(driveId), /limita le richieste/);
+    }
+  });
+});
+
+Deno.test("M-1 (review C): a timeout while reading the download body gives the unreachable message", async () => {
+  await withDrive(async () => {
+    scripted((url) =>
+      url.includes("alt=media")
+        ? new Response(
+          new ReadableStream({ pull(controller) { controller.error(new DOMException("signal timed out", "TimeoutError")); } }),
+          { status: 200 },
+        )
+        : metadata()
+    );
+    await rejects(approvedDriveImage(driveId), /non risponde/);
   });
 });
 
