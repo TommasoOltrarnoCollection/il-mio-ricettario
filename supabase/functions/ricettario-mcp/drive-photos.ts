@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { type Database, message, safeTool, ToolError } from "../_shared/mcp.ts";
 import { check, maxImage, recipe } from "./handler.ts";
-import { approvedDriveImage, approvedDriveSha, listApprovedImages } from "./drive.ts";
+import { approvedDriveImage, approvedDriveSha, listApprovedImages, safeFileName } from "./drive.ts";
 import { tokens } from "../../../src/data/classify.ts";
 import { imageSize, previewWebp, sha256Hex, sniffImage, toWebp } from "./photo-webp.ts";
 
@@ -83,7 +83,7 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
       const matching = wanted.size ? scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score) : scored;
       const show = (item: { file: typeof files[number]; score: number }) => ({
         drive_id: item.file.id,
-        nome: item.file.name,
+        nome: safeFileName(item.file.name),
         formato: item.file.mimeType,
         byte: item.file.size,
         ...(item.file.width ? { larghezza: item.file.width, altezza: item.file.height } : {}),
@@ -174,7 +174,7 @@ export function registerDrivePhotos(server: McpServer, db: Database) {
         stato_ricetta: row.status,
         revision: row.revision,
         anteprima_disponibile: anteprima,
-        fonte: { drive_id: source.id, nome: source.name, sha256: source.sha256 },
+        fonte: { drive_id: source.id, nome: safeFileName(source.name), sha256: source.sha256 },
         webp: details,
         prossimo_passo: linked
           ? "La foto è già associata a questa ricetta."

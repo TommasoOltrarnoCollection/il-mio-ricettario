@@ -15,6 +15,26 @@ const api = "https://www.googleapis.com/drive/v3/files/";
 const idPattern = /^[A-Za-z0-9_-]{20,120}$/;
 const notApproved = "Fotografia non trovata tra quelle approvate, oppure non condivisa con il ricettario.";
 
+const unreachable = "Google Drive non risponde: riprova tra qualche minuto.";
+const invalidReply = "Google Drive ha dato una risposta non valida: riprova tra qualche minuto.";
+const rateLimited = "Google Drive limita le richieste in questo momento: riprova tra qualche minuto.";
+const shortTimeout = 15_000;
+const downloadTimeout = 60_000;
+
+// File names come from Drive and are shown to the agent: they are data, never
+// instructions. The name is normalized (NFKC); control characters become spaces;
+// format, bidi, private-use, lone surrogate and default-ignorable (invisible)
+// characters are removed; spaces are collapsed and the result is cut to 120 characters.
+export function safeFileName(value: unknown) {
+  const text = String(value ?? "")
+    .normalize("NFKC")
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/[\p{Cf}\p{Cs}\p{Co}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return Array.from(text).slice(0, 120).join("").trim();
+}
+
 export const driveTransport = {
   fetch: (input: string, init?: RequestInit) => fetch(input, init),
   now: () => Date.now(),
@@ -64,7 +84,22 @@ const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const text64 = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
 
+// Never follows a redirect (the bearer token must not leave Google) and never
+// waits forever. A network error, a redirect or a timeout all give the same message.
+async function driveFetch(url: string, init: RequestInit, timeout: number) {
+  try {
+    return await driveTransport.fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeout) });
+  } catch {
+    throw new ToolError(unreachable);
+  }
+}
+
 let cached: { email: string; token: string; expires: number } | undefined;
+
+// Exposed for tests: forgets the cached access token.
+export function forgetDriveToken() {
+  cached = undefined;
+}
 
 async function accessToken() {
   const key = account();
@@ -89,14 +124,14 @@ async function accessToken() {
   const signature = new Uint8Array(
     await crypto.subtle.sign("RSASSA-PKCS1-v1_5", signer, new TextEncoder().encode(unsigned)),
   );
-  const response = await driveTransport.fetch(tokenUrl, {
+  const response = await driveFetch(tokenUrl, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: unsigned + "." + base64url(signature),
     }),
-  });
+  }, shortTimeout);
   const body = await response.json().catch(() => null);
   if (!response.ok || typeof body?.access_token !== "string") {
     throw new ToolError("Google Drive ha rifiutato l'accesso del ricettario.");
@@ -109,23 +144,37 @@ async function accessToken() {
   return cached.token;
 }
 
+// GET with the service account token. A 401 (token expired or revoked early)
+// clears the cache and retries once with a new token.
+async function driveGet(url: string, timeout: number) {
+  for (let attempt = 0;; attempt++) {
+    const response = await driveFetch(url, { headers: { authorization: `Bearer ${await accessToken()}` } }, timeout);
+    if (response.status !== 401 || attempt > 0) return response;
+    cached = undefined;
+    await response.body?.cancel().catch(() => {});
+  }
+}
+
+// Quota errors: 429, or 403 with a rate-limit reason.
+function isRateLimited(response: Response, body: unknown) {
+  const reason = String((body as { error?: { errors?: { reason?: unknown }[] } } | null)?.error?.errors?.[0]?.reason ?? "");
+  return response.status === 429 || /rateLimit|dailyLimit|quotaExceeded/i.test(reason);
+}
+
 export type DriveImage = { id: string; name: string; bytes: Uint8Array; sha256: string };
 
 type DriveFile = { id: string; name: string; size: number; sha256Checksum?: string };
 
-async function approvedMetadata(input: string): Promise<{ file: DriveFile; headers: Record<string, string> }> {
+async function approvedMetadata(input: string): Promise<{ file: DriveFile }> {
   const id = driveFileId(input);
   const folders = approvedFolders();
-  const token = await accessToken();
-  const headers = { authorization: `Bearer ${token}` };
   const fields = "id,name,mimeType,size,parents,trashed,sha256Checksum";
-  const meta = await driveTransport.fetch(
-    `${api}${encodeURIComponent(id)}?fields=${fields}&supportsAllDrives=true`,
-    { headers },
-  );
+  const meta = await driveGet(`${api}${encodeURIComponent(id)}?fields=${fields}&supportsAllDrives=true`, shortTimeout);
+  const file = await meta.json().catch(() => null);
+  if (isRateLimited(meta, file)) throw new ToolError(rateLimited);
   if (meta.status === 404 || meta.status === 403) throw new ToolError(notApproved);
-  if (!meta.ok) throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
-  const file = await meta.json();
+  if (!meta.ok) throw new ToolError(unreachable);
+  if (!file || typeof file !== "object" || Array.isArray(file)) throw new ToolError(invalidReply);
   if (
     file?.id !== id || file.trashed !== false || !Array.isArray(file.parents) ||
     !file.parents.some((parent: unknown) => typeof parent === "string" && folders.has(parent))
@@ -141,16 +190,23 @@ async function approvedMetadata(input: string): Promise<{ file: DriveFile; heade
   const checksum = typeof file.sha256Checksum === "string" && /^[0-9a-f]{64}$/.test(file.sha256Checksum)
     ? file.sha256Checksum
     : undefined;
-  return { file: { id, name: String(file.name ?? "").slice(0, 200), size: Number(file.size), sha256Checksum: checksum }, headers };
+  return { file: { id, name: safeFileName(file.name), size: Number(file.size), sha256Checksum: checksum } };
 }
 
-async function download(file: DriveFile, headers: Record<string, string>) {
-  const response = await driveTransport.fetch(
-    `${api}${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
-    { headers },
-  );
-  if (!response.ok) throw new ToolError("Download da Google Drive non riuscito.");
-  const bytes = await readCapped(response, maxSourceBytes, "La fotografia supera 20 MB.");
+async function download(file: DriveFile) {
+  const response = await driveGet(`${api}${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`, downloadTimeout);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ToolError(isRateLimited(response, body) ? rateLimited : "Download da Google Drive non riuscito.");
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await readCapped(response, Math.min(file.size, maxSourceBytes), "Download da Google Drive incompleto: riprova.");
+  } catch (error) {
+    // A timeout or a network error while reading the body: same message as an unreachable Drive.
+    if (error instanceof ToolError) throw error;
+    throw new ToolError(unreachable);
+  }
   const sha256 = await sha256Hex(bytes);
   if (bytes.length !== file.size || (file.sha256Checksum && file.sha256Checksum !== sha256)) {
     throw new ToolError("Download da Google Drive incompleto: riprova.");
@@ -159,8 +215,8 @@ async function download(file: DriveFile, headers: Record<string, string>) {
 }
 
 export async function approvedDriveImage(input: string): Promise<DriveImage> {
-  const { file, headers } = await approvedMetadata(input);
-  const { bytes, sha256 } = await download(file, headers);
+  const { file } = await approvedMetadata(input);
+  const { bytes, sha256 } = await download(file);
   return { id: file.id, name: file.name, bytes, sha256 };
 }
 
@@ -184,7 +240,6 @@ const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 // pages of 200 files each) before the newest «max» files are kept.
 export async function listApprovedImages(max = 500): Promise<{ files: DriveListing[]; truncated: boolean }> {
   const folders = approvedFolders();
-  const headers = { authorization: `Bearer ${await accessToken()}` };
   const files: DriveListing[] = [];
   let truncated = false;
   for (const folder of folders) {
@@ -203,19 +258,16 @@ export async function listApprovedImages(max = 500): Promise<{ files: DriveListi
         includeItemsFromAllDrives: "true",
       });
       if (pageToken) params.set("pageToken", pageToken);
-      const response = await driveTransport.fetch(`${listUrl}?${params}`, { headers });
+      const response = await driveGet(`${listUrl}?${params}`, shortTimeout);
       const body = await response.json().catch(() => null);
-      const reason = String(body?.error?.errors?.[0]?.reason ?? "");
-      if (response.status === 429 || /rateLimit/i.test(reason)) {
-        throw new ToolError("Google Drive limita le richieste in questo momento: riprova tra qualche minuto.");
-      }
+      if (isRateLimited(response, body)) throw new ToolError(rateLimited);
       if (response.status === 403 || response.status === 404) {
         throw new ToolError("Cartella delle foto approvate non accessibile: verifica che sia condivisa con il ricettario.");
       }
       // An empty folder may omit «files»; a missing or non-JSON body is an error.
       const list = body && typeof body === "object" && !body.error ? body.files ?? [] : null;
       if (!response.ok || !Array.isArray(list)) {
-        throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
+        throw new ToolError(unreachable);
       }
       for (const file of list) {
         const size = Number(file?.size);
@@ -228,7 +280,7 @@ export async function listApprovedImages(max = 500): Promise<{ files: DriveListi
         const height = Number(file.imageMediaMetadata?.height);
         files.push({
           id: file.id,
-          name: String(file.name ?? "").slice(0, 200),
+          name: safeFileName(file.name),
           mimeType: file.mimeType,
           size,
           modifiedTime: typeof file.modifiedTime === "string" ? file.modifiedTime : "",
@@ -247,6 +299,6 @@ export async function listApprovedImages(max = 500): Promise<{ files: DriveListi
 // SHA-256 of an approved original, from Drive's checksum when available
 // (no download), otherwise by downloading it.
 export async function approvedDriveSha(input: string) {
-  const { file, headers } = await approvedMetadata(input);
-  return file.sha256Checksum ?? (await download(file, headers)).sha256;
+  const { file } = await approvedMetadata(input);
+  return file.sha256Checksum ?? (await download(file)).sha256;
 }
