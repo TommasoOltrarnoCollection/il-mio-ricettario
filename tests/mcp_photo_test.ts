@@ -323,7 +323,11 @@ type ToolResult = { content: Array<{ type: string; text?: string }>; isError?: b
 function tools(db: unknown) {
   const registered = new Map<string, (input: Record<string, unknown>) => Promise<ToolResult>>();
   registerDrivePhotos({ registerTool: (name: string, _config: unknown, handler: never) => registered.set(name, handler) } as never, db as never);
-  return { importa: registered.get("importa_foto_drive")!, associa: registered.get("associa_foto_ricetta")! };
+  return {
+    importa: registered.get("importa_foto_drive")!,
+    associa: registered.get("associa_foto_ricetta")!,
+    elenca: registered.get("elenca_foto_drive")!,
+  };
 }
 const parse = (result: ToolResult) => JSON.parse(result.content[0].text!);
 
@@ -499,6 +503,74 @@ Deno.test("Antonino: modifica_ricetta cannot add new photos to a published recip
   equal(published.state.saves, 1);
 });
 
+Deno.test("elenca_foto_drive: approved folders only, images only, ranked by file name", async () => {
+  const { key } = await serviceAccount();
+  const restore = withEnv({ RICETTARIO_DRIVE_SERVICE_ACCOUNT: JSON.stringify(key), RICETTARIO_DRIVE_FOLDERS: approved });
+  const priorFetch = driveTransport.fetch;
+  const queries: URLSearchParams[] = [];
+  let status = 200;
+  const file = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+    id, name, mimeType: "image/jpeg", size: "1000", modifiedTime: "2026-12-01T10:00:00Z", parents: [approved], trashed: false, ...extra,
+  });
+  try {
+    driveTransport.fetch = async (input: string, init?: RequestInit) => {
+      if (input === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "drive-token", expires_in: 3600 });
+      equal(new Headers(init?.headers).get("authorization"), "Bearer drive-token");
+      const url = new URL(input);
+      equal(url.origin + url.pathname, "https://www.googleapis.com/drive/v3/files");
+      queries.push(url.searchParams);
+      if (status !== 200) return new Response(null, { status });
+      if (!url.searchParams.get("pageToken")) {
+        return Response.json({
+          nextPageToken: "p2",
+          files: [
+            file("1aaaaaaaaaaaaaaaaaaaaaaaaa", "Carbonara.jpg"),
+            file("1bbbbbbbbbbbbbbbbbbbbbbbbb", "Vellutata di piselli.webp", {
+              mimeType: "image/webp", modifiedTime: "2026-12-10T10:00:00Z", imageMediaMetadata: { width: 1600, height: 1067 },
+            }),
+            file("1ccccccccccccccccccccccccc", "note.pdf", { mimeType: "application/pdf" }),
+            file("1ddddddddddddddddddddddddd", "piselli-altra-cartella.jpg", { parents: [other] }),
+            file("1fffffffffffffffffffffffff", "piselli-cestino.jpg", { trashed: true }),
+          ],
+        });
+      }
+      return Response.json({
+        files: [
+          file("1eeeeeeeeeeeeeeeeeeeeeeeee", "piselli e menta.png", { mimeType: "image/png", modifiedTime: "2026-12-12T10:00:00Z" }),
+          file("bad id!", "piselli.jpg"),
+        ],
+      });
+    };
+    const { db } = fakeDatabase("published");
+    const { elenca } = tools(db);
+    const all = parse(await elenca({ limite: 20 }));
+    equal(all.totale_cartella, 3);
+    deepStrictEqual(all.foto.map((item: { nome: string }) => item.nome), ["piselli e menta.png", "Vellutata di piselli.webp", "Carbonara.jpg"]);
+    equal(all.foto[1].larghezza, 1600);
+    equal(all.foto[1].drive_id, "1bbbbbbbbbbbbbbbbbbbbbbbbb");
+    equal(queries[0].get("q"), `'${approved}' in parents and trashed = false`);
+    equal(queries[1].get("pageToken"), "p2");
+
+    const found = parse(await elenca({ cerca: "Vellutata di piselli e gorgonzola con crostini", limite: 20 }));
+    deepStrictEqual(found.foto.map((item: { nome: string }) => item.nome), ["Vellutata di piselli.webp", "piselli e menta.png"]);
+    equal(found.foto[0].parole_in_comune, 2);
+    const one = parse(await elenca({ cerca: "piselli", limite: 1 }));
+    equal(one.foto.length, 1);
+
+    const none = parse(await elenca({ cerca: "Tiramisù", limite: 20 }));
+    equal(none.foto.length, 0);
+    equal(none.recenti.length, 3);
+
+    status = 403;
+    const denied = await elenca({ limite: 20 });
+    equal(denied.isError, true);
+    match(parse(denied).errore, /non accessibile/);
+  } finally {
+    driveTransport.fetch = priorFetch;
+    restore();
+  }
+});
+
 Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async () => {
   const origin = "https://project.example";
   const user = "12345678-1000-4000-8000-000000000001";
@@ -543,8 +615,11 @@ Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async
     equal(associa.inputSchema.properties.impronta.pattern, "^[0-9a-f]{64}$");
     equal(associa.inputSchema.properties.conferma_pubblicazione.default, false);
     deepStrictEqual(associa.inputSchema.properties.provenance.enum, ["real", "generated"]);
+    const elenca = listed.find((tool) => tool.name === "elenca_foto_drive")!;
+    ok(elenca);
+    equal(elenca.inputSchema.properties.limite.default, 20);
     const legacy = (await call("ricettario-mcp", "tools/list", {})).tools.map((tool: { name: string }) => tool.name);
-    ok(!legacy.includes("importa_foto_drive") && !legacy.includes("associa_foto_ricetta"));
+    ok(!legacy.includes("importa_foto_drive") && !legacy.includes("associa_foto_ricetta") && !legacy.includes("elenca_foto_drive"));
     const invalid = await call("antonino", "tools/call", {
       name: "associa_foto_ricetta",
       arguments: { id: "non-un-uuid", requestId, drive: driveId, revision: 1, object_path: "x", impronta: "123", provenance: "x", alt_it: "aaa", alt_en: "aaa" },

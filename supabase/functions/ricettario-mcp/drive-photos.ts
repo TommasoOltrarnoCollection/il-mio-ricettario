@@ -9,7 +9,8 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { type Database, message, safeTool, ToolError } from "../_shared/mcp.ts";
 import { check, maxImage, recipe } from "./handler.ts";
-import { approvedDriveImage, approvedDriveSha } from "./drive.ts";
+import { approvedDriveImage, approvedDriveSha, listApprovedImages } from "./drive.ts";
+import { tokens } from "../../../src/data/classify.ts";
 import { imageSize, previewWebp, sha256Hex, sniffImage, toWebp } from "./photo-webp.ts";
 
 // Plain schemas (no transforms, so the published JSON Schema stays exact); IDs are lowercased below.
@@ -57,6 +58,49 @@ async function preview(source: Uint8Array) {
 }
 
 export function registerDrivePhotos(server: McpServer, db: Database) {
+  server.registerTool(
+    "elenca_foto_drive",
+    {
+      description:
+        "Elenca in sola lettura le fotografie approvate nelle cartelle Google Drive del ricettario, dalla più recente. " +
+        "Con «cerca» (per esempio il titolo della ricetta) mostra prima i file con il nome più simile. Usa il drive_id " +
+        "restituito con importa_foto_drive: Tommaso non deve copiare link.",
+      inputSchema: z.object({
+        cerca: z.string().trim().max(200).optional(),
+        limite: z.number().int().min(1).max(50).default(20),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    safeTool(async ({ cerca, limite }) => {
+      // Same permission as importa_foto_drive: only editors see the folder.
+      await uploadFolder(db);
+      const files = (await listApprovedImages()).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
+      const wanted = new Set(tokens(cerca ?? ""));
+      const scored = files.map((file) => {
+        const words = new Set(tokens(file.name.replace(/\.[a-z0-9]{2,5}$/i, "")));
+        return { file, score: [...wanted].filter((word) => words.has(word)).length };
+      });
+      const matching = wanted.size ? scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score) : scored;
+      const show = (item: { file: typeof files[number]; score: number }) => ({
+        drive_id: item.file.id,
+        nome: item.file.name,
+        formato: item.file.mimeType,
+        byte: item.file.size,
+        ...(item.file.width ? { larghezza: item.file.width, altezza: item.file.height } : {}),
+        modificata: item.file.modifiedTime,
+        ...(wanted.size ? { parole_in_comune: item.score } : {}),
+      });
+      return message({
+        totale_cartella: files.length,
+        foto: matching.slice(0, limite).map(show),
+        ...(wanted.size && !matching.length
+          ? { nota: "Nessun nome di file corrisponde alla ricerca: ecco le foto più recenti.", recenti: scored.slice(0, 5).map(show) }
+          : {}),
+        prossimo_passo: "Scegli la foto con Tommaso, poi usa importa_foto_drive con id della ricetta e drive_id.",
+      });
+    }),
+  );
+
   server.registerTool(
     "importa_foto_drive",
     {

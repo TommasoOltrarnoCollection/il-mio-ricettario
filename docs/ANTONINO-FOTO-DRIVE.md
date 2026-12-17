@@ -3,7 +3,10 @@
 ## Problema
 `carica_foto_ricetta` richiede l'intero file in Base64 nella chiamata MCP: per una fotografia reale (centinaia di KB o più) è impraticabile da claude.ai.
 
-## Soluzione: `importa_foto_drive` + `associa_foto_ricetta` (solo Antonino)
+## Soluzione: `elenca_foto_drive` + `importa_foto_drive` + `associa_foto_ricetta` (solo Antonino)
+`elenca_foto_drive` elenca in sola lettura le immagini JPEG, PNG e WebP che stanno direttamente nelle cartelle approvate, dalla più recente. Con `cerca` ordina i file per parole in comune con il nome (per esempio il titolo della ricetta). Richiede lo stesso permesso di caricamento di `importa_foto_drive`. Tommaso non deve più copiare il link della foto.
+
+
 Antonino passa solo l'**ID o il link Drive** della fotografia approvata. La funzione Supabase `antonino`:
 
 1. legge i metadati del file con un **account di servizio Google** (scope `drive.readonly`); il file deve trovarsi direttamente in una delle cartelle elencate in `RICETTARIO_DRIVE_FOLDERS`; l'account vede solo ciò che Tommaso gli ha condiviso come Visualizzatore;
@@ -29,7 +32,7 @@ Segreti della funzione Edge, mai nel repository, in chat o nei log:
 1. Google Cloud Console → nuovo progetto dedicato (gratuito) → abilitare **Google Drive API**.
 2. IAM → Account di servizio → crearne uno («ricettario-drive»), **nessun ruolo** sul progetto → Chiavi → Aggiungi chiave JSON.
 3. Drive: condividere la cartella delle foto approvate con l'email dell'account di servizio, ruolo **Visualizzatore**, senza notifica.
-4. Supabase → progetto del ricettario → Edge Functions → Secrets: `RICETTARIO_DRIVE_SERVICE_ACCOUNT` = contenuto del file JSON. Poi eliminare il file JSON scaricato.
+4. Supabase → progetto del ricettario → Edge Functions → Secrets: `RICETTARIO_DRIVE_SERVICE_ACCOUNT` = contenuto del file JSON; `RICETTARIO_DRIVE_FOLDERS` = `1dEdQ7oDuTfEGE5E0QnKd8Zk1vdhLuL5F` («Foto approvate Antonino»). Poi eliminare il file JSON scaricato.
 
 Revoca: eliminare la chiave o l'account di servizio, oppure togliere la condivisione della cartella.
 

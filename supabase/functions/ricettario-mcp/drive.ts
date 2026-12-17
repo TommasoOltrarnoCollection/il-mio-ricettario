@@ -164,6 +164,68 @@ export async function approvedDriveImage(input: string): Promise<DriveImage> {
   return { id: file.id, name: file.name, bytes, sha256 };
 }
 
+export type DriveListing = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  modifiedTime: string;
+  width?: number;
+  height?: number;
+};
+
+const listUrl = "https://www.googleapis.com/drive/v3/files";
+const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+
+// The images directly inside the approved folders, newest first. The folder IDs
+// are validated (idPattern), so the query cannot be altered. Each returned file
+// is checked again against its parents: only what importa_foto_drive accepts.
+export async function listApprovedImages(max = 500): Promise<DriveListing[]> {
+  const folders = approvedFolders();
+  const headers = { authorization: `Bearer ${await accessToken()}` };
+  const files: DriveListing[] = [];
+  for (const folder of folders) {
+    let pageToken: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const params = new URLSearchParams({
+        q: `'${folder}' in parents and trashed = false`,
+        fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,trashed,imageMediaMetadata(width,height))",
+        orderBy: "modifiedTime desc",
+        pageSize: "200",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await driveTransport.fetch(`${listUrl}?${params}`, { headers });
+      if (response.status === 403 || response.status === 404) {
+        throw new ToolError("Cartella delle foto approvate non accessibile: verifica che sia condivisa con il ricettario.");
+      }
+      if (!response.ok) throw new ToolError("Google Drive non risponde: riprova tra qualche minuto.");
+      const body = await response.json().catch(() => null);
+      for (const file of Array.isArray(body?.files) ? body.files : []) {
+        if (
+          typeof file?.id !== "string" || !idPattern.test(file.id) || file.trashed === true ||
+          !Array.isArray(file.parents) || !file.parents.includes(folder) || !imageTypes.includes(file.mimeType)
+        ) continue;
+        const width = Number(file.imageMediaMetadata?.width);
+        const height = Number(file.imageMediaMetadata?.height);
+        files.push({
+          id: file.id,
+          name: String(file.name ?? "").slice(0, 200),
+          mimeType: file.mimeType,
+          size: Number(file.size) || 0,
+          modifiedTime: typeof file.modifiedTime === "string" ? file.modifiedTime : "",
+          ...(width > 0 && height > 0 ? { width, height } : {}),
+        });
+        if (files.length >= max) return files;
+      }
+      pageToken = typeof body?.nextPageToken === "string" ? body.nextPageToken : undefined;
+      if (!pageToken) break;
+    }
+  }
+  return files;
+}
+
 // SHA-256 of an approved original, from Drive's checksum when available
 // (no download), otherwise by downloading it.
 export async function approvedDriveSha(input: string) {
