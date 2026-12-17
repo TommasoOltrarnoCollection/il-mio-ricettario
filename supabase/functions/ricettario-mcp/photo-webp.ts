@@ -166,7 +166,10 @@ function jpegSize(bytes: Uint8Array, view: DataView): { width: number; height: n
     if (length < 2 || offset + length > bytes.length) return null;
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
       if (found || length < 8) return null;
-      found = { height: view.getUint16(offset + 3), width: view.getUint16(offset + 5) };
+      const height = view.getUint16(offset + 3);
+      const width = view.getUint16(offset + 5);
+      if (!width || !height) return null;
+      found = { height, width };
     }
     offset += length;
   }
