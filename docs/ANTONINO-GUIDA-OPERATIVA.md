@@ -114,3 +114,8 @@ Legenda: **L** = sola lettura; **S** = scrittura privata (bozza, archivio privat
 - [ANTONINO-FOTO-DRIVE.md](ANTONINO-FOTO-DRIVE.md): conversione, sicurezza e configurazione di Drive.
 - [ANTONINO-MCP.md](ANTONINO-MCP.md): collegamento delle chat e attivazione.
 - [ANTONINO-PROPOSTA-ISTRUZIONI.md](ANTONINO-PROPOSTA-ISTRUZIONI.md): modifiche proposte alle Skill, da approvare.
+
+## Aggiornamento del connettore in claude.ai
+claude.ai conserva in memoria l'elenco degli strumenti del connettore. Dopo l'installazione di una nuova versione, gli strumenti nuovi (per esempio `verifica_ricetta` ed `elenca_foto_drive` della v8) compaiono solo dopo che il connettore è stato aggiornato:
+1. Apri Impostazioni → Connettori.
+2. Scollega e ricollega «Antonino - Ricettario», oppure apri una nuova conversazione.

@@ -36,6 +36,19 @@ Segreti della funzione Edge, mai nel repository, in chat o nei log:
 
 Revoca: eliminare la chiave o l'account di servizio, oppure togliere la condivisione della cartella.
 
+### Prima dell'attivazione: via libera di Security (R4(b), 17/12)
+La configurazione dell'account di servizio attiva una credenziale reale. Richiede quindi il via libera di Security, oltre all'OK di Tommaso. Prima di caricare i segreti, Antonino MCP manda a Security queste 4 informazioni:
+1. Lo scope: solo `https://www.googleapis.com/auth/drive.readonly`, fisso nel codice (`drive.ts`).
+2. La visibilità: l'account di servizio non ha ruoli sul progetto Google e vede solo le cartelle condivise con lui come Visualizzatore. Per verificarlo, Claude controlla in sola lettura i permessi della cartella con `get_file_permissions`.
+3. Il nome dei segreti in Supabase, senza il valore: `RICETTARIO_DRIVE_SERVICE_ACCOUNT` e `RICETTARIO_DRIVE_FOLDERS`.
+4. La chiave JSON: non resta su disco, né sul server né sul Mac, dopo il caricamento. Tommaso la carica dalla console Supabase e poi elimina il file scaricato, anche dal Cestino. La chiave non passa mai dalla chat.
+
+Dopo il caricamento, collaudo in sola lettura:
+1. `elenca_foto_drive` con `cerca` = titolo della vellutata: la vellutata deve essere il primo risultato.
+2. `importa_foto_drive` sulla vellutata: la foto viene preparata come bozza privata, senza associazione.
+3. Ripetere `importa_foto_drive` sulla stessa foto: la risposta deve essere `duplicata: true`.
+4. `associa_foto_ricetta` senza `conferma_pubblicazione`: deve essere rifiutato, perché la ricetta è pubblicata.
+
 ## Collaudo
 - Test: `tests/mcp_photo_test.ts` (link e ID Drive, formati, conversione, orientamento, codec alterati, token firmato in sola lettura, cartelle non approvate, 403/404, dimensioni e integrità, preparazione, duplicati, conferma per le pubblicate, ordine con copertina).
 - Collaudo reale: fotografia della vellutata di piselli dalla cartella «Foto approvate Antonino», preparata senza associazione (la ricetta è già pubblicata).
