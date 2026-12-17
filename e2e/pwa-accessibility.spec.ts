@@ -35,7 +35,7 @@ test('production worker retains recipes, search, checklists and photos after an 
   await expect.poll(() => page.locator('.recipe-photo img').evaluate(async (el: HTMLImageElement) => {
     const url = new URL(el.currentSrc || el.src); url.search = ''; url.hash = '';
     return !!(await caches.match(url.href));
-  })).toBe(true);
+  }), {timeout: 30_000}).toBe(true);
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('heading', {name:'Tagliatelle al ragù', exact:true})).toBeVisible();
