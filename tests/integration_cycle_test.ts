@@ -11,6 +11,7 @@ import { serveMcp } from "../supabase/functions/_shared/mcp.ts";
 import { registerCategories, registerRicettario } from "../supabase/functions/ricettario-mcp/handler.ts";
 import { registerLab } from "../supabase/functions/ricettario-mcp/lab.ts";
 import { registerDrivePhotos } from "../supabase/functions/ricettario-mcp/drive-photos.ts";
+import { registerQuality } from "../supabase/functions/ricettario-mcp/quality.ts";
 import { driveTransport } from "../supabase/functions/ricettario-mcp/drive.ts";
 import { sha256Hex } from "../supabase/functions/ricettario-mcp/photo-webp.ts";
 
@@ -204,6 +205,7 @@ Deno.test({
       registerCategories(server, db);
       registerLab(server, db);
       registerDrivePhotos(server, db);
+      registerQuality(server, db);
     });
     let rpcId = 0;
     const tool = async (name: string, args: object) => {
@@ -360,6 +362,14 @@ Deno.test({
       );
       equal(await psql(`select translation_state from public.recipe_texts where recipe_id = '${id}' and locale = 'it'`),
         "original");
+
+      // d2. Coherence check before publication: read only, no errors on this recipe.
+      const checked = await tool("verifica_ricetta", { id });
+      ok(!checked.error, JSON.stringify(checked.data));
+      equal(checked.data.revision, 3);
+      deepStrictEqual(checked.data.errori, []);
+      ok(["coerente", "coerente, con avvisi"].includes(checked.data.esito), JSON.stringify(checked.data));
+      equal(await scalar(`select revision from public.recipes where id = '${id}'`), 3);
 
       // e. Scaling from 6 to 12 portions doubles every quantity.
       const scaled = await tool("calcola_porzione", { id, porzioni: 12, lingua: "it" });

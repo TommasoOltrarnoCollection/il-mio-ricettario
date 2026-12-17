@@ -17,6 +17,7 @@ import {
   wasm,
 } from "../supabase/functions/ricettario-mcp/photo-webp.ts";
 import { registerDrivePhotos, sourceKey } from "../supabase/functions/ricettario-mcp/drive-photos.ts";
+import { registerQuality } from "../supabase/functions/ricettario-mcp/quality.ts";
 import { z } from "zod";
 import { registerRicettario } from "../supabase/functions/ricettario-mcp/handler.ts";
 import { decodePngReduced, parsePng } from "../supabase/functions/ricettario-mcp/png-stream.ts";
@@ -592,7 +593,10 @@ Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async
     connector = name;
     const handler = serveMcp(name, (server, db) => {
       registerRicettario(server, db, { photoGate: name === "antonino" });
-      if (name === "antonino") registerDrivePhotos(server, db);
+      if (name === "antonino") {
+        registerDrivePhotos(server, db);
+        registerQuality(server, db);
+      }
     });
     const response = await handler(new Request(`${origin}/functions/v1/${name}`, {
       method: "POST",
@@ -618,8 +622,10 @@ Deno.test("MCP SDK: Drive tools only on Antonino, schemas and validation", async
     const elenca = listed.find((tool) => tool.name === "elenca_foto_drive")!;
     ok(elenca);
     equal(elenca.inputSchema.properties.limite.default, 20);
+    ok(listed.find((tool) => tool.name === "verifica_ricetta"));
     const legacy = (await call("ricettario-mcp", "tools/list", {})).tools.map((tool: { name: string }) => tool.name);
-    ok(!legacy.includes("importa_foto_drive") && !legacy.includes("associa_foto_ricetta") && !legacy.includes("elenca_foto_drive"));
+    ok(!legacy.includes("importa_foto_drive") && !legacy.includes("associa_foto_ricetta") && !legacy.includes("elenca_foto_drive") &&
+      !legacy.includes("verifica_ricetta"));
     const invalid = await call("antonino", "tools/call", {
       name: "associa_foto_ricetta",
       arguments: { id: "non-un-uuid", requestId, drive: driveId, revision: 1, object_path: "x", impronta: "123", provenance: "x", alt_it: "aaa", alt_en: "aaa" },

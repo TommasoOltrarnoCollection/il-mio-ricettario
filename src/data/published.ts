@@ -27,7 +27,7 @@ const method = /^(?:preparazion[ei]|procediment[oi]|metodo|passaggi|istruzioni|p
 const nutrition = /nutri(?:zion|tion)/i
 const ingredients = /^(?:ingredienti|ingredients)\b/i
 
-function readSections(text: Row, ingredientLines: Set<string>) {
+export function readSections(text: Row, ingredientLines: Set<string>) {
   const parts = sections(text)
   const steps: {title: string; text: string}[] = []
   const notes: string[] = []
@@ -270,7 +270,7 @@ const validPhotoPath = /^[a-z0-9/_-]+\.(?:jpe?g|png|webp|avif)$/
 export function storagePhotoPath(path: string): boolean {
   return validPhotoPath.test(path) && path.split('/').every(Boolean)
 }
-function tableValue(markdown: string, label: RegExp): string {
+export function tableValue(markdown: string, label: RegExp): string {
   for (const line of markdown.split('\n')) {
     const cells = line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.replace(/[*_]/g, '').trim())
     if (cells.length >= 2 && label.test(cells[0])) return cells[1]
@@ -311,8 +311,9 @@ function readNutrition(raw: Localized): Nutrition | null {
   if (!raw.it && !raw.en) return null
   const result: Nutrition = {raw}
   const names: [RegExp, keyof Nutrients][] = [
-    [/\bkcal\b|energia|energy/i, 'kcal'], [/carboidrat|carbohydrat|^carbs/i, 'carbs'],
-    [/protein/i, 'protein'], [/^grassi\b|^fat(?:s)?\b/i, 'fat'],
+    // Pro/Cho are the abbreviations used by the recipe template (Pro, Cho, Fat, Kcal).
+    [/\bkcal\b|energia|energy/i, 'kcal'], [/carboidrat|carbohydrat|^carbs|^cho\b/i, 'carbs'],
+    [/protein|^pro\b/i, 'protein'], [/^grassi\b|^fat(?:s)?\b/i, 'fat'],
   ]
   // Keep every unrecognized source field in raw; extract only explicitly headed columns and units.
   const table = (raw.it || raw.en).split('\n').filter(line => line.trim().startsWith('|'))
@@ -329,7 +330,9 @@ function readNutrition(raw: Localized): Nutrition | null {
       const value = row[index]?.match(/^(\d+(?:[.,]\d+)?)\s*(g|kcal)?$/i)
       const expected = field === 'kcal' ? 'kcal' : 'g'
       if (!value) continue
-      const correctUnit = value[2] ? value[2].toLowerCase() === expected : new RegExp('\\b' + expected + '\\b', 'i').test(row[0])
+      // The template rows Pro, Cho and Fat are always in grams, also without a written unit.
+      const implicit = expected === 'g' && /^(?:pro|cho|fat)$/i.test(row[0])
+      const correctUnit = value[2] ? value[2].toLowerCase() === expected : implicit || new RegExp('\\b' + expected + '\\b', 'i').test(row[0])
       if (!correctUnit) continue
       nutrients[field] = Number(value[1].replace(',', '.'))
     }
